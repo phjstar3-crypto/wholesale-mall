@@ -35,13 +35,13 @@ const HEADERS = ['발주번호', '발주일시', '상태', '업체명', '담당�
 const COL = { id: 1, at: 2, status: 3, company: 4, person: 5, phone: 6, kinds: 7, qty: 8, amount: 9, confirmedAt: 10, json: 11, account: 12, edit: 13 };
 const STATUS_LABEL = { new: '확인 전', confirmed: '확인 완료', shipped: '발송 완료' };
 const ACC_HEADERS = ['아이디 (메일)', '상호', '담당자', '연락처', '상태', '가입일시', '승인일시', '메모', '(비밀번호 확인용 1)', '(비밀번호 확인용 2)', '등급',
-  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요'];
+  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의'];
 const AC = { id: 1, company: 2, person: 3, phone: 4, status: 5, at: 6, approvedAt: 7, memo: 8, salt: 9, hash: 10, grade: 11,
-  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20 };
+  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21 };
 const ACC_LABEL = { pending: '승인 대기', approved: '승인', stopped: '정지' };
 const DRAFT_SHEET = '임시 저장';
 const TRASH_SHEET = '삭제된 발주';
-const TOKEN_DAYS = 180;
+const TOKEN_DAYS = 30;   // 로그인 유지 기간 (보안: 180일 → 30일)
 const TZ = 'Asia/Seoul';
 
 // ---------- 입구 ----------
@@ -62,8 +62,9 @@ function doPost(e) {
       case 'getDraft':  return json_({ ok: true, draft: getDraft_(session_(req.token)) });
       case 'updateProfile':  return json_({ ok: true, account: updateProfile_(session_(req.token), req.profile, req.cert) });
       case 'changePassword': return json_({ ok: true, account: changePassword_(session_(req.token), req.current, req.password) });
+      case 'agree':          return json_({ ok: true, account: agree_(session_(req.token)) });
 
-      case 'auth':          auth_(req.key); return json_({ ok: true });
+      case 'auth':          auth_(req.key); return json_({ ok: true, weak: String(prop_('ADMIN_KEY') || '').length < 12 });
       case 'adminOrders':   auth_(req.key); return json_({ ok: true, orders: listOrders_() });
       case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_(), pricing: adminPricing_() });   // 관리자 미리보기용 상품 열쇠
       case 'status':        auth_(req.key); return json_({ ok: true, order: setStatus_(req.id, req.status) });
@@ -100,7 +101,14 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 function auth_(key) {
   const k = prop_('ADMIN_KEY');
   if (!k) throw new Error('ADMIN_KEY가 설정되지 않았어요 (Apps Script 스크립트 속성)');
-  if (String(key || '') !== k) throw new Error('관리자 키가 맞지 않아요');
+  // 관리자 키를 계속 맞혀 보는 공격 막기: 30분 안에 10번 틀리면 30분 동안 잠가요 (마지막으로 틀린 때부터)
+  const cache = CacheService.getScriptCache(), fk = 'adminfail';
+  const fails = Number(cache.get(fk) || 0);
+  if (fails >= 10) throw new Error('관리자 키를 여러 번 틀려서 30분 동안 잠가 두었어요. 잠시 뒤에 다시 시도해 주세요');
+  if (String(key || '') !== k) {
+    cache.put(fk, String(fails + 1), 1800);
+    throw new Error('관리자 키가 맞지 않아요');
+  }
 }
 
 // ---------- 상품 목록 (삼묘오피스 → '상품 데이터' 탭) ----------
@@ -472,11 +480,13 @@ function accSheet_() {
     sh.getRange('F:G').setNumberFormat('yyyy-mm-dd hh:mm');
     sh.hideColumns(AC.salt, 2);
   }
-  // 예전에 만든 시트에도 새 열 머리글을 붙여요
+  // 예전에 만든 시트에도 새 열 머리글을 붙여요 (열이 모자라면 먼저 늘려요)
+  if (sh.getMaxColumns() < ACC_HEADERS.length) sh.insertColumnsAfter(sh.getMaxColumns(), ACC_HEADERS.length - sh.getMaxColumns());
   const head = sh.getRange(1, 1, 1, ACC_HEADERS.length).getValues()[0];
   if (head.some(function (v, i) { return String(v) !== ACC_HEADERS[i]; })) {
     sh.getRange(1, 1, 1, ACC_HEADERS.length).setValues([ACC_HEADERS])
       .setFontWeight('bold').setBackground('#1E4D76').setFontColor('#FFFFFF');
+    if (sh.getMaxRows() > 1) sh.getRange(2, AC.agreed, sh.getMaxRows() - 1, 1).setNumberFormat('yyyy-mm-dd hh:mm');
   }
   return sh;
 }
@@ -504,7 +514,8 @@ function acc_(r) {
   const iso = function (d) { return d instanceof Date ? d.toISOString() : ''; };
   const a = { row: r.row, id: String(v[AC.id - 1]), status: status, createdAt: iso(v[AC.at - 1]), approvedAt: iso(v[AC.approvedAt - 1]),
     salt: String(v[AC.salt - 1]), hash: String(v[AC.hash - 1]), grade: String(v[AC.grade - 1] || '').trim(),
-    memo: String(v[AC.memo - 1] || ''), cert: String(v[AC.cert - 1] || '').trim(), mustChange: !!String(v[AC.mustChange - 1] || '').trim() };
+    memo: String(v[AC.memo - 1] || ''), cert: String(v[AC.cert - 1] || '').trim(), mustChange: !!String(v[AC.mustChange - 1] || '').trim(),
+    agreed: !!String(v[AC.agreed - 1] == null ? '' : v[AC.agreed - 1]).trim() };
   Object.keys(PROFILE).forEach(function (k) { a[k] = String(v[PROFILE[k][0] - 1] == null ? '' : v[PROFILE[k][0] - 1]).trim(); });
   return a;
 }
@@ -517,7 +528,7 @@ function missing_(a) {
 /** 화면에 주는 계정 정보. admin 이면 사업자등록증 주소 · 메모도 */
 function pub_(a, admin) {
   const o = { id: a.id, email: a.id.indexOf('@') > 0 ? a.id : '', status: a.status, createdAt: a.createdAt, approvedAt: a.approvedAt,
-    grade: gradeOf_(a).name, hasCert: !!a.cert, mustChange: a.mustChange, missing: missing_(a) };
+    grade: gradeOf_(a).name, hasCert: !!a.cert, mustChange: a.mustChange, missing: missing_(a), agreed: a.agreed };
   Object.keys(PROFILE).forEach(function (k) { o[k] = a[k]; });
   if (admin) { o.certUrl = a.cert; o.memo = a.memo; }
   return o;
@@ -599,6 +610,10 @@ function signup_(req) {
   const miss = REQUIRED.filter(function (k) { return !p[k]; }).map(function (k) { return PROFILE[k][2]; });
   if (miss.length) throw new Error(miss.join(', ') + '을(를) 넣어 주세요');
   if (!req.cert || !req.cert.data) throw new Error('사업자등록증을 첨부해 주세요');
+  if (req.agree !== true) throw new Error('개인정보 수집·이용에 동의해 주세요');
+  // 가입 신청 남용 막기: 1시간에 10건까지 (넘으면 잠시 뒤에)
+  const sc = CacheService.getScriptCache(), sn = Number(sc.get('signups') || 0);
+  if (sn >= 10) throw new Error('지금 가입 신청이 많아요. 1시간 뒤에 다시 시도하거나 삼묘상점에 문의해 주세요');
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -609,6 +624,8 @@ function signup_(req) {
     const sh = accSheet_();
     sh.appendRow(newRow_(id, ACC_LABEL.pending, '', salt, hash_(salt, pw), '', url, ''));
     writeProfile_(sh, sh.getLastRow(), p);
+    sh.getRange(sh.getLastRow(), AC.agreed).setValue(new Date());
+    sc.put('signups', String(sn + 1), 3600);
     return { id: id, company: p.company, status: 'pending' };
   } finally { lock.releaseLock(); }
 }
@@ -685,6 +702,11 @@ function changePassword_(acc, current, next) {
   sh.getRange(acc.row, AC.salt, 1, 2).setValues([[salt, hash_(salt, next)]]);
   sh.getRange(acc.row, AC.mustChange).setValue('');
   SpreadsheetApp.flush();
+  return pub_(findAcc_(acc.id));
+}
+/** 개인정보 수집·이용 동의 (이미 가입한 거래처는 다음 로그인 때 한 번 동의해요) — 동의한 시각을 남겨요 */
+function agree_(acc) {
+  if (!acc.agreed) { accSheet_().getRange(acc.row, AC.agreed).setValue(new Date()); SpreadsheetApp.flush(); }
   return pub_(findAcc_(acc.id));
 }
 
