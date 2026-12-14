@@ -40,6 +40,7 @@
       if (ADMIN) loadImages();
     } catch (err) {
       if (ADMIN && /관리자 키/.test(err.message)) { logout(true); openGate(err.message); }
+      else if (ADMIN && /먼저 새 비밀번호/.test(err.message)) openMyPw(true);
       else toast(err.message);
     } finally { btn.disabled = false; }
   }
@@ -189,50 +190,125 @@
     } finally { btn.disabled = false; }
   }
 
+  // 직원으로 로그인하면 관리자 키 자리에 "staff:토큰"이 들어가요. 직원 이름 등은 따로 기억해요.
+  const ROLE_STORE = "samyo-admin-role";
+  const isStaff = () => state.key.indexOf("staff:") === 0;
+  const roleInfo = () => { try { return JSON.parse(sessionStorage.getItem(ROLE_STORE) || "null"); } catch { return null; } };
   function renderAdmin() {
     const b = $("#adminBtn");
     if (b) b.hidden = !state.key;
+    if (!ADMIN) return;
+    const staff = !!state.key && isStaff(), who = $("#whoAmI"), pwb = $("#staffPwBtn");
+    document.body.classList.toggle("staff-mode", staff);
+    if (who) {
+      const r = roleInfo();
+      who.hidden = !state.key;
+      who.textContent = staff ? `직원 · ${(r && r.name) || ""}` : "사장님";
+    }
+    if (pwb) pwb.hidden = !staff;
+    // 직원은 거래처 관리 탭을 못 써요 → 발주 내역으로
+    if (staff && !$("#accountsView").hidden) document.querySelector('.tabs button[data-tab="orders"]')?.click();
   }
 
   // ---- 관리자 로그인 (admin.html) ----
+  let gateMode = "staff";
+  function setGateMode(m) {
+    gateMode = m;
+    for (const b of document.querySelectorAll("#gate [data-gm]")) b.setAttribute("aria-pressed", b.dataset.gm === m);
+    $("#gateHelpStaff").hidden = m !== "staff"; $("#gateHelpOwner").hidden = m !== "owner";
+    $("#gateId").hidden = $("#gatePw").hidden = m !== "staff"; $("#gateKey").hidden = m !== "owner";
+    (m === "staff" ? ($("#gateId").value ? $("#gatePw") : $("#gateId")) : $("#gateKey")).focus();
+  }
   function openGate(msg) {
     if (!ADMIN) return;
     $("#gateError").hidden = !msg; $("#gateError").textContent = msg || "";
-    $("#gateKey").value = "";
+    $("#gateKey").value = ""; $("#gatePw").value = "";
     if (!$("#gate").open) $("#gate").showModal();
-    $("#gateKey").focus();
+    setGateMode(gateMode);
   }
   async function submitGate() {
-    const key = $("#gateKey").value.trim();
-    if (!key) return;
     const btn = $("#gateOk");
+    let key, role, vr;
     btn.disabled = true;
     try {
-      const vr = await API.verifyKey(key);
+      if (gateMode === "staff") {
+        const id = $("#gateId").value.trim(), pw = $("#gatePw").value;
+        if (!id || !pw) return;
+        const r = await API.staffLogin(id, pw);
+        key = r.key; role = r.staff;
+      } else {
+        key = $("#gateKey").value.trim();
+        if (!key) return;
+        vr = await API.verifyKey(key);
+      }
       state.key = key;
-      try { sessionStorage.setItem(KEY_STORE, key); } catch {}
+      try { sessionStorage.setItem(KEY_STORE, key); if (role) sessionStorage.setItem(ROLE_STORE, JSON.stringify(role)); else sessionStorage.removeItem(ROLE_STORE); } catch {}
+      $("#gatePw").value = ""; $("#gateKey").value = "";
       $("#gate").close();
-      document.dispatchEvent(new CustomEvent("admin-key", { detail: key }));
-      load({ quiet: true });
-      toast(vr && vr.weak ? "관리자로 로그인했어요 · ⚠️ 관리자 키가 짧아요. Apps Script 설정에서 12자 이상(추천 16자 이상)으로 바꿔 주세요" : "관리자로 로그인했어요");
+      renderAdmin();
+      if (role && role.mustChange) { openMyPw(true); return; }   // 임시 비밀번호 → 먼저 새 비밀번호로
+      afterLogin();
+      toast(role ? `${role.name}님, 직원으로 로그인했어요` : vr && vr.weak ? "관리자로 로그인했어요 · ⚠️ 관리자 키가 짧아요. Apps Script 설정에서 12자 이상(추천 16자 이상)으로 바꿔 주세요" : "관리자로 로그인했어요");
     } catch (err) {
       $("#gateError").hidden = false; $("#gateError").textContent = err.message;
     } finally { btn.disabled = false; }
   }
+  function afterLogin() {
+    document.dispatchEvent(new CustomEvent("admin-key", { detail: state.key }));
+    load({ quiet: true });
+  }
+  // ---- 직원: 내 비밀번호 바꾸기 ----
+  let pwForced = false;
+  function openMyPw(force) {
+    pwForced = !!force;
+    $("#mpCur").value = $("#mpNew").value = $("#mpNew2").value = "";
+    $("#mpErr").hidden = true;
+    $("#mpNote").textContent = force ? "임시 비밀번호로 로그인했어요. 새 비밀번호(8자 이상)로 바꾸면 바로 일을 시작할 수 있어요." : "새 비밀번호는 8자 이상으로 정해 주세요.";
+    $("#mpCancel").textContent = force ? "로그아웃" : "나중에";
+    $("#myPwDialog").showModal();
+    $("#mpCur").focus();
+  }
+  async function submitMyPw() {
+    const err = (m) => { $("#mpErr").hidden = false; $("#mpErr").textContent = m; };
+    const cur = $("#mpCur").value, nw = $("#mpNew").value;
+    if (!cur) return err("지금 비밀번호를 넣어 주세요");
+    if (nw.length < 8) return err("새 비밀번호는 8자 이상으로 정해 주세요");
+    if (nw !== $("#mpNew2").value) return err("새 비밀번호 두 개가 서로 달라요");
+    const btn = $("#mpOk"); btn.disabled = true;
+    try {
+      const s = await API.staffPassword(cur, nw, state.key);
+      try { sessionStorage.setItem(ROLE_STORE, JSON.stringify(s)); } catch {}
+      $("#mpCur").value = $("#mpNew").value = $("#mpNew2").value = "";
+      $("#myPwDialog").close();
+      toast("비밀번호를 바꿨어요");
+      if (pwForced) { pwForced = false; afterLogin(); }
+    } catch (x) {
+      if (/관리자 키/.test(x.message)) { $("#myPwDialog").close(); logout(true); openGate(x.message); }
+      else err(x.message);
+    } finally { btn.disabled = false; }
+  }
   function logout(silent) {
+    if (isStaff()) API.staffLogout(state.key);
     state.key = "";
-    try { sessionStorage.removeItem(KEY_STORE); } catch {}
+    try { sessionStorage.removeItem(KEY_STORE); sessionStorage.removeItem(ROLE_STORE); } catch {}
     state.orders = []; render();
+    renderAdmin();
     document.dispatchEvent(new CustomEvent("admin-key", { detail: "" }));
     if (!silent) location.href = "./"; // 로그아웃하면 첫 로그인 화면으로
   }
-  window.AdminKey = { get: () => state.key, expired: (msg) => { logout(true); openGate(msg); } };
+  window.AdminKey = { get: () => state.key, isStaff: () => !!state.key && isStaff(), expired: (msg) => { logout(true); openGate(msg); } };
   // 거래명세서(statement.js)가 목록 상태를 함께 써요
   window.AdminOrders = { state, render, filtered, toast };
 
   // ---- 이벤트 ----
   on("#gateOk", "click", submitGate);
-  on("#gateKey", "keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submitGate(); } });
+  for (const s of ["#gateKey", "#gateId", "#gatePw"]) on(s, "keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submitGate(); } });
+  on("#gate", "click", (e) => { const b = e.target.closest("[data-gm]"); if (b) { $("#gateError").hidden = true; setGateMode(b.dataset.gm); } });
+  on("#staffPwBtn", "click", () => openMyPw(false));
+  on("#mpOk", "click", submitMyPw);
+  on("#mpNew2", "keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submitMyPw(); } });
+  on("#mpCancel", "click", () => { $("#myPwDialog").close(); if (pwForced) { pwForced = false; logout(); } });
+  on("#myPwDialog", "cancel", (e) => { if (pwForced) e.preventDefault(); });
   on("#gate", "cancel", (e) => e.preventDefault()); // 관리자 화면은 로그인해야만 써요
   on("#adminBtn", "click", () => logout());
   on("#refresh", "click", () => load());

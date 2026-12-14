@@ -562,3 +562,21 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .stmt.pdf .stmt-table col.c-dt { width: 86px; } .stmt.pdf .stmt-table col.c-br { width: 72px; } .stmt.pdf .stmt-table col.c-nt { width: 104px; }
 .stmt.pdf .doc-table.stmt-table col.c-n { width: 88px; } .stmt.pdf .doc-table.stmt-table col.c-q { width: 48px; }
 .stmt.pdf .stmt-table th, .stmt.pdf .stmt-table td { padding-left: 6px; padding-right: 6px; }
+
+/* ---- 직원 계정 ---- */
+body.staff-mode [data-owner-only] { display: none !important; }
+.gate-seg { display: flex; gap: 4px; background: var(--fill); padding: 4px; border-radius: 12px; }
+.gate-seg button { flex: 1; height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.gate-seg button[aria-pressed="true"] { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.who-am-i { font-size: 13px; font-weight: 600; color: var(--muted, #6b7280); align-self: center; white-space: nowrap; }
+.staff-panel { padding: 24px 28px; margin-top: 16px; }
+.staff-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line, #e7e5e1); flex-wrap: wrap; }
+.staff-row:first-child { border-top: 0; }
+.staff-row .sw { flex: 1; min-width: 200px; }
+.staff-row .sw small { display: block; color: var(--muted, #6b7280); font-size: 12px; margin-top: 2px; }
+.staff-row button { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
+.staff-form { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.staff-form input { flex: 1; min-width: 160px; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line, #e7e5e1); font: inherit; font-size: 14px; }
+.staff-form button { height: 40px; padding: 0 16px; border-radius: 10px; }
+.staff-empty { color: var(--muted, #6b7280); font-size: 14px; margin: 8px 0; }
+.staff-row button.danger-ghost { background: transparent; color: var(--danger); border: 1px solid #f0c9cc; }

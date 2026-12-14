@@ -17,7 +17,7 @@
   }
 
   async function load() {
-    if (!window.AdminKey.get()) { state.list = []; state.grades = []; resetDraft(); render(); return; }
+    if (!window.AdminKey.get() || window.AdminKey.isStaff()) { state.list = []; state.grades = []; resetDraft(); render(); return; }   // 직원은 거래처 관리를 못 써요
     try {
       const r = await API.accounts(window.AdminKey.get());
       state.list = r.accounts; state.grades = r.grades;

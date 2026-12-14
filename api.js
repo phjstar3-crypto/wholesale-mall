@@ -54,6 +54,16 @@
     /** 상품 사진(드라이브 파일 ID) 목록 { SKU: id } */
     async catalogImages(key) { const r = await call("adminData", { key }); return (r.catalog && r.catalog.images) || {}; },
     async verifyKey(key) { return await call("auth", { key }); },
+    // ---- 직원 계정 (발주 처리만) ----
+    /** 직원 로그인 → { key: "staff:토큰", staff } */
+    async staffLogin(loginId, password) { const r = await call("staffLogin", { loginId, password }); return { key: r.key, staff: r.staff }; },
+    async staffLogout(key) { try { await call("staffLogout", { key }); } catch {} },
+    async staffPassword(current, password, key) { return (await call("staffPassword", { current, password, key })).staff; },
+    async staffList(key) { return (await call("staffList", { key })).staff; },
+    /** → { staff(목록), password(임시) } */
+    async staffAdd(id, name, key) { const r = await call("staffAdd", { id, name, key }); return { staff: r.staff, password: r.password }; },
+    async staffReset(id, key) { return (await call("staffReset", { id, key })).password; },
+    async staffRemove(id, key) { return (await call("staffRemove", { id, key })).staff; },
     async adminOrders(key) { return (await call("adminOrders", { key })).orders; },
     /** status = "new" | "confirmed" | "shipped" */
     async setStatus(id, status, key) { return (await call("status", { id, status, key })).order; },
