@@ -508,6 +508,7 @@ pre {
 .card .best-toggle:active { transform: none; }
 .card .best-toggle.on { background: #ffb800; color: #3b2a00; }
 .card .best-toggle:disabled { opacity: .6; cursor: wait; }
+.card .best-toggle small.auto { margin-left: 4px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, .7); font-size: .85em; font-weight: 700; }
 /* 사입가: % 표시와 금액이 칸보다 길면 금액을 다음 줄 오른쪽으로 */
 dl.price .wholesale { flex-wrap: wrap; gap: 0 6px; }
 dl.price .wholesale dd { margin-left: auto; }

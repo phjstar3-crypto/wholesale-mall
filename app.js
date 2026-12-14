@@ -54,6 +54,7 @@
   // BEST: 관리자가 주문 화면 미리보기에서 고른 인기 상품 (카테고리 순서대로 보여 줘요)
   let BEST = (window.BEST_SKUS || []).filter((s) => bySku.has(s));
   let bestSet = new Set(BEST);
+  const autoSet = new Set(window.BEST_AUTO || []);   // 관리자 미리보기: 자동 BEST 표시용
   const bestBadge = (cls) => `<span class="best-badge ${cls}" aria-label="인기 상품">BEST</span>`;
 
   // ---- 상태 ----
@@ -254,7 +255,7 @@
       BEST = ((await window.OrderAPI.setBest(sku, on, key)) || []).filter((s) => bySku.has(s));
       bestSet = new Set(BEST);
       renderChips(); renderList();
-      toast(on ? "BEST 상품으로 표시했어요" : "BEST 표시를 껐어요");
+      toast(on ? "BEST 상품으로 표시했어요" : autoSet.has(sku) ? "자동 BEST를 껐어요. 다음에 자동으로 고를 때도 꺼진 채로 둬요" : "BEST 표시를 껐어요");
     } catch (e) {
       btn.disabled = false;
       toast(/알 수 없는 요청/.test(e.message) ? "Apps Script를 새 버전으로 배포해야 써요" : e.message);
@@ -266,7 +267,7 @@
     const [prefix, title] = splitName(p.name);
     return `<article class="card${qty ? " in-cart" : ""}${p.isNew ? " is-new" : ""}${bestSet.has(p.sku) ? " is-best" : ""}" data-sku="${p.sku}">
       ${thumbHtml(p)}${p.isNew ? newBadge("card-new") : ""}${bestSet.has(p.sku) && !ADMIN ? bestBadge("card-best") : ""}
-      ${ADMIN ? `<button type="button" class="best-toggle${bestSet.has(p.sku) ? " on" : ""}" data-best-sku aria-pressed="${bestSet.has(p.sku)}" title="BEST 표시 ${bestSet.has(p.sku) ? "끄기" : "켜기"}">★ BEST</button>` : ""}
+      ${ADMIN ? `<button type="button" class="best-toggle${bestSet.has(p.sku) ? " on" : ""}" data-best-sku aria-pressed="${bestSet.has(p.sku)}" title="${autoSet.has(p.sku) ? "자동 BEST (전체 출고량 카테고리 상위) · " : ""}BEST 표시 ${bestSet.has(p.sku) ? "끄기" : "켜기"}">★ BEST${autoSet.has(p.sku) && bestSet.has(p.sku) ? `<small class="auto">자동</small>` : ""}</button>` : ""}
       <div class="body">
         ${prefix ? `<div class="prefix">${esc(prefix)}</div>` : ""}
         <div class="name">${esc(title)}</div>

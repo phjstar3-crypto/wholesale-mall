@@ -165,9 +165,10 @@
   // 관리자 미리보기: pricing = { grades: [{ name, rate }], table: { 등급: { SKU: 비율 } } } — 보고 싶은 등급을 골라요
   const GRADE_KEY = "samyo-preview-grade";
   function applyPricing(pr) {
-    window.PRODUCT_RATES = {}; window.BASE_RATE = 0; window.PRICE_GRADE = ""; window.BEST_SKUS = []; window.PRODUCT_LINKS = {};
+    window.PRODUCT_RATES = {}; window.BASE_RATE = 0; window.PRICE_GRADE = ""; window.BEST_SKUS = []; window.BEST_AUTO = []; window.PRODUCT_LINKS = {};
     if (!pr) return;
     window.BEST_SKUS = Array.isArray(pr.best) ? pr.best : [];   // 관리자가 고른 BEST 상품
+    window.BEST_AUTO = Array.isArray(pr.bestAuto) ? pr.bestAuto : [];   // 출고량으로 자동으로 고른 BEST (관리자 미리보기만)
     window.PRODUCT_LINKS = pr.links && typeof pr.links === "object" ? pr.links : {};   // 상품 자세히 보기 (스마트스토어)
     if (Array.isArray(pr.grades) && pr.grades.length) {
       let want = "";
