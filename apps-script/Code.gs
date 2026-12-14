@@ -293,24 +293,47 @@ function setRate_(sku, rate, grade) {
   return rates_(g.name);
 }
 
-// ---------- BEST 상품 (관리자가 주문 화면 미리보기에서 켜고 꺼요) ----------
-// 스크립트 속성 BEST_SKUS 에 SKU 목록(JSON)을 넣어 둬요. 먼저 켠 상품이 앞에 와요.
-function best_() {
+// ---------- BEST 상품 ----------
+// 보이는 BEST = 직접 고른 BEST (스크립트 속성 BEST_SKUS) + 자동 BEST ('자동 BEST' 탭) − 직접 끈 것 (BEST_OFF)
+// - 자동 BEST: 삼묘오피스 재고 현황판이 전체 출고량으로 카테고리별 상위 상품을 골라 '자동 BEST' 탭에 써요.
+// - 관리자 미리보기에서 ★ BEST 를 끄면 자동 BEST 라도 꺼진 채로 남고(BEST_OFF), 다시 켜면 직접 고른 BEST 가 돼요.
+const AUTO_BEST_SHEET = '자동 BEST';
+function propList_(name) {
   try {
-    const v = JSON.parse(PropertiesService.getScriptProperties().getProperty('BEST_SKUS') || '[]');
+    const v = JSON.parse(PropertiesService.getScriptProperties().getProperty(name) || '[]');
     return Array.isArray(v) ? v.filter(function (s) { return typeof s === 'string' && s; }) : [];
   } catch (e) { return []; }
+}
+// '자동 BEST' 탭: 1줄 적용 시각 | 값, 2줄 기간 | 값, 3줄 머리글, 4줄부터 SKU | 카테고리 | 순위 | 출고량 | 상품명
+function autoBest_() {
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(AUTO_BEST_SHEET);
+    if (!sh || sh.getLastRow() < 4) return [];
+    const vals = sh.getRange(4, 1, sh.getLastRow() - 3, 1).getValues(), out = [], seen = {};
+    vals.forEach(function (r) { const s = String(r[0] || '').trim(); if (s && !seen[s]) { seen[s] = 1; out.push(s); } });
+    return out.slice(0, 600);
+  } catch (e) { return []; }
+}
+function best_() {
+  const off = {}; propList_('BEST_OFF').forEach(function (s) { off[s] = 1; });
+  const out = [], seen = {};
+  propList_('BEST_SKUS').concat(autoBest_()).forEach(function (s) { if (!seen[s] && !off[s]) { seen[s] = 1; out.push(s); } });
+  return out;
 }
 function setBest_(sku, on) {
   sku = clean_(sku, 60);
   if (!sku) throw new Error('SKU가 없어요');
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
-    const list = best_().filter(function (s) { return s !== sku; });
+    const props = PropertiesService.getScriptProperties();
+    const list = propList_('BEST_SKUS').filter(function (s) { return s !== sku; });
+    const off = propList_('BEST_OFF').filter(function (s) { return s !== sku; });
     if (on) list.push(sku);
+    else if (autoBest_().indexOf(sku) >= 0) off.push(sku);   // 자동 BEST 를 끄면 다음 자동 적용 때도 꺼진 채로 둬요
     if (list.length > 300) throw new Error('BEST 상품은 300개까지 정할 수 있어요');
-    PropertiesService.getScriptProperties().setProperty('BEST_SKUS', JSON.stringify(list));
-    return list;
+    props.setProperty('BEST_SKUS', JSON.stringify(list));
+    props.setProperty('BEST_OFF', JSON.stringify(off.slice(-500)));
+    return best_();
   } finally { lock.releaseLock(); }
 }
 
@@ -372,7 +395,7 @@ function adminPricing_() {
   const gs = grades_(), table = {};
   gs.forEach(function (g) { table[g.name] = {}; });
   rateRows_().forEach(function (x) { if (table[x.grade]) table[x.grade][x.sku] = x.rate; });
-  return { grades: gs, table: table, best: best_(), links: links_() };
+  return { grades: gs, table: table, best: best_(), bestAuto: autoBest_(), links: links_() };
 }
 
 // ---------- 상품 자세히 보기 링크 ('상품 링크' 탭: SKU | 상품명 | 링크 | 바꾼 시각) ----------
