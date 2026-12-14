@@ -199,10 +199,11 @@
   // ---- 화면 ----
   const css = `
   html.locked body > *:not(#site-gate){visibility:hidden}
-  #site-gate{position:fixed;inset:0;z-index:9999;overflow:auto;display:grid;place-items:center;padding:24px;background:#f4f3f1;
+  #site-gate{position:fixed;inset:0;z-index:9999;overflow:auto;display:grid;justify-items:center;align-items:start;padding:24px;background:#f4f3f1;
     font-family:Pretendard Variable,Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#1b2533}
   #site-gate .card{width:min(400px,100%);background:#fff;border-radius:24px;padding:30px 26px 24px;text-align:center;
     box-shadow:0 2px 6px rgba(0,27,55,.06),0 18px 40px rgba(0,27,55,.10)}
+  #site-gate .card{margin-block:auto}
   #site-gate img{height:84px;margin:-6px auto 8px;display:block}
   #site-gate h1{font-size:20px;margin:0 0 6px;letter-spacing:-.02em}
   #site-gate .lead{margin:0 0 18px;color:#8a919b;font-size:14px;line-height:1.5}
