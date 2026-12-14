@@ -208,13 +208,13 @@
     const btn = $("#gateOk");
     btn.disabled = true;
     try {
-      await API.verifyKey(key);
+      const vr = await API.verifyKey(key);
       state.key = key;
       try { sessionStorage.setItem(KEY_STORE, key); } catch {}
       $("#gate").close();
       document.dispatchEvent(new CustomEvent("admin-key", { detail: key }));
       load({ quiet: true });
-      toast("관리자로 로그인했어요");
+      toast(vr && vr.weak ? "관리자로 로그인했어요 · ⚠️ 관리자 키가 짧아요. Apps Script 설정에서 12자 이상(추천 16자 이상)으로 바꿔 주세요" : "관리자로 로그인했어요");
     } catch (err) {
       $("#gateError").hidden = false; $("#gateError").textContent = err.message;
     } finally { btn.disabled = false; }

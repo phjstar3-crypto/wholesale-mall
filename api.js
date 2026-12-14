@@ -53,7 +53,7 @@
     // ---- 관리자 ----
     /** 상품 사진(드라이브 파일 ID) 목록 { SKU: id } */
     async catalogImages(key) { const r = await call("adminData", { key }); return (r.catalog && r.catalog.images) || {}; },
-    async verifyKey(key) { await call("auth", { key }); return true; },
+    async verifyKey(key) { return await call("auth", { key }); },
     async adminOrders(key) { return (await call("adminOrders", { key })).orders; },
     /** status = "new" | "confirmed" | "shipped" */
     async setStatus(id, status, key) { return (await call("status", { id, status, key })).order; },

@@ -14,6 +14,15 @@
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  // 개인정보 수집·이용 안내 (가입 신청 · 기존 거래처 동의 화면). 자세한 내용은 privacy.html
+  const CONSENT_BOX = `<div style="border:1px solid #d9d4cc;border-radius:10px;padding:10px 12px;background:#faf8f5;font-size:13px;line-height:1.7;max-height:190px;overflow:auto;text-align:left">
+    <b>수집 항목</b> 메일 주소(아이디), 비밀번호(암호화), 상호, 담당자, 연락처, 사업자등록번호, 대표자명, 업태·종목, 주소, 세금계산서 메일, 사업자등록증 사본<br>
+    <b>수집·이용 목적</b> 도매 거래처 확인과 가입 승인, 발주 접수·배송, 거래명세서·세금계산서 발행, 거래 관련 연락<br>
+    <b>보유 기간</b> 거래를 끝내거나 탈퇴를 요청할 때까지. 단, 세법·전자상거래법에 따라 거래 기록은 5년 보관<br>
+    <b>보관 위치</b> 구글(Google LLC) 클라우드 서버에 보관해요(국외 이전 포함)<br>
+    동의하지 않을 수 있지만, 동의하지 않으면 도매몰 가입과 발주를 할 수 없어요.
+    <a href="privacy.html" target="_blank" rel="noopener">개인정보 처리방침 전체 보기</a></div>`;
+
   // ---- 로그인 정보 (다른 스크립트도 씀: window.Session) ----
   const Session = {
     preview: false,
@@ -67,8 +76,34 @@
     wrap.querySelector(".acct-me").addEventListener("click", () => openProfile(false));
     wrap.querySelector(".acct-out").addEventListener("click", () => Session.logout());
     nav.prepend(wrap);
+    // 개인정보 동의 전(이 기능 전에 가입한 거래처)이면 먼저 동의를 받고,
     // 임시 비밀번호이거나 사업자 정보가 비어 있으면 바로 내 정보를 열어요
-    if (needs(acc)) setTimeout(() => openProfile(true), 300);
+    const next = () => { if (needs(Session.account || acc)) openProfile(true); };
+    if (acc.agreed === false) setTimeout(() => askConsent(next), 300);
+    else if (needs(acc)) setTimeout(() => openProfile(true), 300);
+  }
+  /* 이미 가입한 거래처: 개인정보 수집·이용 동의를 한 번 받아요. 동의하지 않으면 로그아웃 */
+  function askConsent(then) {
+    const PF = window.ProfileForm;
+    if (!PF) return;
+    const d = PF.modal(`<h2>개인정보 수집·이용 동의</h2>
+      <p class="lead">삼묘상점 도매몰을 계속 이용하려면 아래 내용에 동의해 주세요. 한 번만 받아요.</p>
+      ${CONSENT_BOX}
+      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:12px 0 4px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>(필수) 위 개인정보 수집·이용에 동의해요</span></label>
+      <p class="err" role="alert" style="color:#b92f38;min-height:1.2em;margin:4px 0"></p>
+      <div class="acts" style="display:flex;gap:8px;justify-content:flex-end;align-items:center"><button type="button" class="ghost" data-no>동의하지 않음 (로그아웃)</button><button type="button" class="go" data-ok>동의하고 계속</button></div>`);
+    d.addEventListener("cancel", (e) => e.preventDefault());   // Esc로 닫히지 않게
+    const err = d.querySelector(".err"), ok = d.querySelector("[data-ok]");
+    d.querySelector("[data-no]").addEventListener("click", () => { d.close(); Session.logout(); });
+    ok.addEventListener("click", async () => {
+      if (!d.querySelector("[name=agree]").checked) { err.textContent = "동의 칸에 체크해 주세요."; return; }
+      ok.disabled = true; ok.textContent = "저장 중…"; err.textContent = "";
+      try {
+        const s = Session.get(), r = await call("agree", { token: s.token });
+        Session.set({ ...s, account: r.account });
+        d.close(); then();
+      } catch (x) { err.textContent = x.message; ok.disabled = false; ok.textContent = "동의하고 계속"; }
+    });
   }
   // 관리자 미리보기: 관리자 키로 로그인한 기기에서는 주문 화면을 볼 수 있어요 (발주는 막혀 있어요)
   function previewBar() {
@@ -219,6 +254,7 @@
       </form>
       <p class="swap">처음이신가요? <button type="button" data-to="signup">가입 신청</button></p>
       <p class="hint center">비밀번호를 잊었다면 삼묘상점에 연락해 주세요. 임시 비밀번호를 알려 드려요.</p>
+      <p class="hint center"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">개인정보 처리방침</a></p>
       <p class="admin-in"><a href="admin.html">삼묘상점 관리자 로그인</a></p>`);
     const form = b.querySelector("form"), btn = b.querySelector(".go"), err = b.querySelector(".err");
     // 예전 영문 아이디로도 로그인할 수 있게 메일 모양 검사는 하지 않아요
@@ -256,6 +292,9 @@
         <p class="note">6자 이상 · 삼묘상점도 알 수 없게 암호화해 저장해요</p>
         <p class="sec">사업자 정보</p>
         ${PF.fields({}, { sameEmail: true })}
+        <p class="sec">개인정보 수집·이용 동의</p>
+        ${CONSENT_BOX}
+        <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:8px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>(필수) 위 개인정보 수집·이용에 동의해요</span></label>
         <button class="go" type="submit">가입 신청</button>
         <p class="err" role="alert"></p>
       </form>
@@ -272,11 +311,12 @@
       if (!form.elements.email.checkValidity()) { err.textContent = "메일 주소를 바르게 넣어 주세요."; return; }
       if (form.elements.password.value.length < 6) { err.textContent = "비밀번호는 6자 이상으로 정해 주세요."; return; }
       if (form.elements.password.value !== form.elements.password2.value) { err.textContent = "비밀번호 두 개가 서로 달라요."; return; }
+      if (!form.elements.agree.checked) { err.textContent = "개인정보 수집·이용에 동의해 주세요."; form.elements.agree.focus(); return; }
       btn.disabled = true; btn.textContent = "보내는 중…";
       try {
         const { profile, cert } = await PF.read(form);
         const email = form.elements.email.value.trim().toLowerCase();
-        await call("signup", { email, password: form.elements.password.value, profile, cert });
+        await call("signup", { email, password: form.elements.password.value, profile, cert, agree: true });
         const done = frame(`<div class="okbox"><b>가입 신청을 보냈어요.</b><br>삼묘상점에서 승인하면 <b>${esc(email)}</b> 와 정한 비밀번호로 로그인할 수 있어요.</div>
           <p class="swap"><button type="button" data-to="login">로그인 화면으로</button></p>`);
         done.querySelector("[data-to]").addEventListener("click", () => showLogin());
