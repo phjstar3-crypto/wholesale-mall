@@ -253,7 +253,7 @@
         <p class="err" role="alert">${esc(msg || "")}</p>
       </form>
       <p class="swap">처음이신가요? <button type="button" data-to="signup">가입 신청</button></p>
-      <p class="hint center">비밀번호를 잊었다면 삼묘상점에 연락해 주세요. 임시 비밀번호를 알려 드려요.</p>
+      <p class="hint center">비밀번호를 잊었다면 삼묘상점에 연락해 주세요.<br>임시 비밀번호를 알려 드려요.</p>
       <p class="hint center"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">개인정보 처리방침</a></p>
       <p class="admin-in"><a href="admin.html">삼묘상점 관리자 로그인</a></p>`);
     const form = b.querySelector("form"), btn = b.querySelector(".go"), err = b.querySelector(".err");
