@@ -49,6 +49,7 @@ function doPost(e) {
   GRADES_ = null;
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: '잘못된 요청이에요' }); }
+  ACTION_ = String((req && req.action) || ''); STAFF_ = null;
   try {
     switch (req.action) {
       case 'signup':   return json_({ ok: true, account: signup_(req) });
@@ -64,7 +65,14 @@ function doPost(e) {
       case 'changePassword': return json_({ ok: true, account: changePassword_(session_(req.token), req.current, req.password) });
       case 'agree':          return json_({ ok: true, account: agree_(session_(req.token)) });
 
-      case 'auth':          auth_(req.key); return json_({ ok: true, weak: String(prop_('ADMIN_KEY') || '').length < 12 });
+      case 'auth':          auth_(req.key); return json_({ ok: true, staff: STAFF_ ? staffPub_(STAFF_) : null, weak: !STAFF_ && String(prop_('ADMIN_KEY') || '').length < 12 });
+      case 'staffLogin':    return json_(Object.assign({ ok: true }, staffLogin_(req.loginId, req.password)));
+      case 'staffLogout':   if (String(req.key || '').indexOf('staff:') === 0) PropertiesService.getScriptProperties().deleteProperty('stok:' + String(req.key).slice(6)); return json_({ ok: true });
+      case 'staffPassword': auth_(req.key); return json_({ ok: true, staff: staffPassword_(req.current, req.password) });
+      case 'staffList':     auth_(req.key); return json_({ ok: true, staff: staffList_().map(staffPub_) });
+      case 'staffAdd':      auth_(req.key); return json_(Object.assign({ ok: true }, staffAdd_(req.id, req.name)));
+      case 'staffReset':    auth_(req.key); return json_({ ok: true, password: staffReset_(req.id) });
+      case 'staffRemove':   auth_(req.key); staffRemove_(req.id); return json_({ ok: true, staff: staffList_().map(staffPub_) });
       case 'adminOrders':   auth_(req.key); return json_({ ok: true, orders: listOrders_() });
       case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_(), pricing: adminPricing_() });   // 관리자 미리보기용 상품 열쇠
       case 'status':        auth_(req.key); return json_({ ok: true, order: setStatus_(req.id, req.status) });
@@ -73,7 +81,7 @@ function doPost(e) {
       case 'setRate':       auth_(req.key); return json_({ ok: true, rates: setRate_(req.sku, req.rate, req.grade) });
       case 'setBest':       auth_(req.key); return json_({ ok: true, best: setBest_(req.sku, req.on) });
       case 'setLink':       auth_(req.key); return json_({ ok: true, links: setLink_(req.sku, req.url, req.name) });
-      case 'accounts':      auth_(req.key); return json_({ ok: true, accounts: accRows_().map(function (r) { return pub_(acc_(r), true); }), grades: grades_() });
+      case 'accounts':      auth_(req.key); return json_({ ok: true, accounts: accRows_().map(function (r) { return pub_(acc_(r), !STAFF_); }), grades: STAFF_ ? [] : grades_() });   // 직원: 사업자등록증·메모는 빼고
       case 'createAccount': auth_(req.key); return json_(Object.assign({ ok: true }, createAccount_(req.profile, req.grade, req.cert, req.password)));
       case 'updateAccount': auth_(req.key); return json_({ ok: true, account: adminUpdate_(req.id, req.profile, req.cert) });
       case 'setGrade':      auth_(req.key); return json_({ ok: true, account: setGrade_(req.id, req.grade) });
@@ -98,7 +106,111 @@ function json_(o) {
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 
+// ---------- 직원 계정 (발주 처리만) ----------
+// 사장님은 관리자 키, 직원은 메일 + 비밀번호로 로그인해요. 직원이 로그인하면 'staff:토큰'을 관리자 키 자리에 써요.
+// 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 (거래처 관리 · 등급 · 삭제는 사장님만)
+const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'accounts', 'staffPassword'];
+const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
+const STAFF_MAX = 5;
+let ACTION_ = '';         // 지금 요청의 action
+let STAFF_ = null;        // 지금 요청한 직원 (사장님이면 null)
+
+function staffList_() { try { return JSON.parse(prop_('STAFF') || '[]'); } catch (e) { return []; } }
+function staffSave_(list) { PropertiesService.getScriptProperties().setProperty('STAFF', JSON.stringify(list)); }
+function staffPub_(s) { return { id: s.id, name: s.name || '', at: s.at || '', lastLogin: s.lastLogin || '', mustChange: !!s.mustChange }; }
+function staffFind_(id) { id = String(id || '').toLowerCase(); return staffList_().filter(function (s) { return s.id === id; })[0] || null; }
+function staffSession_(token) {
+  const raw = token ? prop_('stok:' + token) : null;
+  let t = null;
+  try { t = raw && JSON.parse(raw); } catch (e) {}
+  const s = t && t.exp > Date.now() ? staffFind_(t.id) : null;
+  if (!s) throw new Error('직원 로그인이 끝났어요. 관리자 키 또는 직원 계정으로 다시 로그인해 주세요');
+  return s;
+}
+function staffRevoke_(id) {
+  const props = PropertiesService.getScriptProperties(), all = props.getProperties();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('stok:') !== 0) return;
+    try { if (JSON.parse(all[k]).id === id) props.deleteProperty(k); } catch (e) { props.deleteProperty(k); }
+  });
+}
+function staffLogin_(loginId, pw) {
+  const id = clean_(loginId, 100).toLowerCase();
+  const cache = CacheService.getScriptCache(), fk = 'sfail:' + id;
+  const fails = Number(cache.get(fk) || 0);
+  if (fails >= 5) throw new Error('비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 시도해 주세요');
+  const s = staffFind_(id);
+  if (!s || hash_(s.salt, String(pw || '')) !== s.hash) {
+    cache.put(fk, String(fails + 1), 600);
+    throw new Error('메일 주소나 비밀번호가 맞지 않아요');
+  }
+  cache.remove(fk);
+  const props = PropertiesService.getScriptProperties();
+  cleanTokens_(props);
+  const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
+  props.setProperty('stok:' + token, JSON.stringify({ id: s.id, exp: Date.now() + STAFF_HOURS * 3600000 }));
+  const list = staffList_();
+  list.forEach(function (x) { if (x.id === s.id) x.lastLogin = new Date().toISOString(); });
+  staffSave_(list);
+  return { key: 'staff:' + token, staff: staffPub_(s) };
+}
+/** 사장님: 직원 추가 → 임시 비밀번호 */
+function staffAdd_(id, name) {
+  id = email_(id, '직원 메일 주소');
+  name = clean_(name, 30);
+  if (!name) throw new Error('직원 이름을 넣어 주세요');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const list = staffList_();
+    if (list.some(function (s) { return s.id === id; })) throw new Error('이미 등록된 직원 메일이에요');
+    if (list.length >= STAFF_MAX) throw new Error('직원 계정은 ' + STAFF_MAX + '개까지 만들 수 있어요');
+    const pw = tempPw_(), salt = salt_();
+    list.push({ id: id, name: name, salt: salt, hash: hash_(salt, pw), mustChange: true, at: new Date().toISOString() });
+    staffSave_(list);
+    return { staff: list.map(staffPub_), password: pw };
+  } finally { lock.releaseLock(); }
+}
+/** 사장님: 직원 비밀번호 초기화 → 임시 비밀번호 (로그인해 있던 기기는 로그아웃) */
+function staffReset_(id) {
+  const list = staffList_(), s = list.filter(function (x) { return x.id === String(id || '').toLowerCase(); })[0];
+  if (!s) throw new Error('직원을 찾지 못했어요');
+  const pw = tempPw_();
+  s.salt = salt_(); s.hash = hash_(s.salt, pw); s.mustChange = true;
+  staffSave_(list);
+  staffRevoke_(s.id);
+  return pw;
+}
+/** 사장님: 직원 삭제 (바로 로그아웃) */
+function staffRemove_(id) {
+  id = String(id || '').toLowerCase();
+  staffSave_(staffList_().filter(function (s) { return s.id !== id; }));
+  staffRevoke_(id);
+}
+/** 직원: 내 비밀번호 바꾸기 */
+function staffPassword_(current, next) {
+  if (!STAFF_) throw new Error('직원 계정으로 로그인했을 때만 바꿀 수 있어요');
+  next = String(next || '');
+  if (hash_(STAFF_.salt, String(current || '')) !== STAFF_.hash) throw new Error('지금 비밀번호가 맞지 않아요');
+  if (next.length < 8 || next.length > 100) throw new Error('새 비밀번호는 8자 이상으로 정해 주세요');
+  if (next === String(current)) throw new Error('지금과 다른 비밀번호로 정해 주세요');
+  const list = staffList_(), s = list.filter(function (x) { return x.id === STAFF_.id; })[0];
+  s.salt = salt_(); s.hash = hash_(s.salt, next); s.mustChange = false;
+  staffSave_(list);
+  return staffPub_(s);
+}
+
 function auth_(key) {
+  key = String(key || '');
+  STAFF_ = null;
+  if (key.indexOf('staff:') === 0) {
+    const s = staffSession_(key.slice(6));
+    if (STAFF_OK.indexOf(ACTION_) < 0) throw new Error('이 기능은 사장님만 쓸 수 있어요');
+    // 임시 비밀번호로는 비밀번호 바꾸기만 할 수 있어요
+    if (s.mustChange && ACTION_ !== 'auth' && ACTION_ !== 'staffPassword') throw new Error('먼저 새 비밀번호로 바꿔 주세요');
+    STAFF_ = s;
+    return;
+  }
   const k = prop_('ADMIN_KEY');
   if (!k) throw new Error('ADMIN_KEY가 설정되지 않았어요 (Apps Script 스크립트 속성)');
   // 관리자 키를 계속 맞혀 보는 공격 막기: 30분 안에 10번 틀리면 30분 동안 잠가요 (마지막으로 틀린 때부터)
@@ -661,7 +773,7 @@ function login_(loginId, pw) {
 function cleanTokens_(props) {
   const all = props.getProperties(), now = Date.now();
   Object.keys(all).forEach(function (k) {
-    if (k.indexOf('tok:') !== 0) return;
+    if (k.indexOf('tok:') !== 0 && k.indexOf('stok:') !== 0) return;
     try { if (JSON.parse(all[k]).exp < now) props.deleteProperty(k); } catch (e) { props.deleteProperty(k); }
   });
 }
