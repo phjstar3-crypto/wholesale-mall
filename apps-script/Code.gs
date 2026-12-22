@@ -35,9 +35,13 @@ const HEADERS = ['발주번호', '발주일시', '상태', '업체명', '담당�
 const COL = { id: 1, at: 2, status: 3, company: 4, person: 5, phone: 6, kinds: 7, qty: 8, amount: 9, confirmedAt: 10, json: 11, account: 12, edit: 13 };
 const STATUS_LABEL = { new: '확인 전', confirmed: '확인 완료', shipped: '발송 완료' };
 const ACC_HEADERS = ['아이디 (메일)', '상호', '담당자', '연락처', '상태', '가입일시', '승인일시', '메모', '(비밀번호 확인용 1)', '(비밀번호 확인용 2)', '등급',
-  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김'];
+  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가'];
 const AC = { id: 1, company: 2, person: 3, phone: 4, status: 5, at: 6, approvedAt: 7, memo: 8, salt: 9, hash: 10, grade: 11,
-  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22 };
+  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23 };
+// 가입할 수 있는 나라 (상품 시트 '글로벌 국가' 목록과 같은 이름). 비어 있으면 대한민국이에요.
+// 가입 화면에 보이는 나라는 config.js 의 countries 에서 정해요
+const HOME = '대한민국';
+const COUNTRIES = [HOME, '대만', '일본', '중국', '홍콩', '태국', '베트남', '싱가포르', '말레이시아', '인도네시아', '필리핀', '미국', '캐나다', '영국', '프랑스', '독일', '호주'];
 const ACC_LABEL = { pending: '승인 대기', approved: '승인', stopped: '정지' };
 const DRAFT_SHEET = '임시 저장';
 const TRASH_SHEET = '삭제된 발주';
@@ -54,7 +58,7 @@ function doPost(e) {
     switch (req.action) {
       case 'signup':   return json_({ ok: true, account: signup_(req) });
       case 'login':    return json_(Object.assign({ ok: true }, login_(req.loginId, req.password)));
-      case 'me':       { const a = session_(req.token); return json_({ ok: true, account: pub_(a), dataKey: dataKey_(), catalog: catalog_(), pricing: pricing_(a) }); }
+      case 'me':       { const a = session_(req.token); return json_(Object.assign({ ok: true, account: pub_(a) }, shop_(a))); }
       case 'logout':   PropertiesService.getScriptProperties().deleteProperty('tok:' + String(req.token || '')); return json_({ ok: true });
       case 'order':    { const a = session_(req.token); return json_({ ok: true, order: maskOrder_(a, saveOrder_(a, req.order)) }); }
       case 'myOrders': { const a = session_(req.token); return json_({ ok: true, orders: listOrders_().filter(function (o) { return o.accountId === a.id; }).map(function (o) { return maskOrder_(a, o); }) }); }
@@ -74,7 +78,7 @@ function doPost(e) {
       case 'staffReset':    auth_(req.key); return json_({ ok: true, password: staffReset_(req.id) });
       case 'staffRemove':   auth_(req.key); staffRemove_(req.id); return json_({ ok: true, staff: staffList_().map(staffPub_) });
       case 'adminOrders':   auth_(req.key); return json_({ ok: true, orders: listOrders_() });
-      case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_(), pricing: adminPricing_() });   // 관리자 미리보기용 상품 열쇠
+      case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_('', true), pricing: adminPricing_() });   // 관리자 미리보기용 상품 열쇠
       case 'status':        auth_(req.key); return json_({ ok: true, order: setStatus_(req.id, req.status) });
       case 'resolveRequest': auth_(req.key); return json_({ ok: true, order: resolveRequest_(req.id, !!req.accept) });
       case 'deleteOrder':   auth_(req.key); deleteOrder_(req.id); return json_({ ok: true });
@@ -225,24 +229,56 @@ function auth_(key) {
 }
 
 // ---------- 상품 목록 (삼묘오피스 → '상품 데이터' 탭) ----------
-// 1줄: 동기화 시각 | 값,  3줄: 머리글,  4줄부터: SKU | 상품명 | 카테고리 | 판매가 | 사진 파일 ID | 숨김 | 신상품 날짜
+// 1줄: 동기화 시각 | 값,  3줄: 머리글,  4줄부터: SKU | 상품명 | 카테고리 | 판매가 | 사진 파일 ID | 숨김 | 신상품 날짜 | 글로벌 | 글로벌 국가 | 판매가($)
 // 탭이 없거나 비어 있으면 null → 주문 화면은 예전처럼 data/locked.js 를 써요.
 const CATALOG_SHEET = '상품 데이터';
-function catalog_() {
+// 해외 회원(country 가 대한민국이 아님)에게는 '글로벌'이거나 그 나라가 적힌 상품만 줘요. 나머지는 아예 보내지 않아요.
+// admin 이면 world = { SKU: [글로벌(1/0), "대만, 일본"] } 도 같이 줘요 (미리보기에서 나라별로 보기)
+function foreign_(country) { return !!country && country !== HOME; }
+function catalog_(country, admin) {
+  const abroad = foreign_(country), none = abroad ? { updatedAt: '', products: [], images: {}, hide: [], newDates: {}, foreign: true } : null;
   const sh = SpreadsheetApp.getActive().getSheetByName(CATALOG_SHEET);
-  if (!sh || sh.getLastRow() < 4) return null;
-  const vals = sh.getRange(1, 1, sh.getLastRow(), 7).getValues();
+  if (!sh || sh.getLastRow() < 4) return none;
+  const vals = sh.getRange(1, 1, sh.getLastRow(), 10).getValues();
+  const hasWorld = String(vals[2][7]).trim() === '글로벌' && String(vals[2][8]).trim() === '글로벌 국가';
   const day = function (v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v || '').trim(); };
   const out = { updatedAt: day(vals[0][1]), products: [], images: {}, hide: [], newDates: {} };
+  if (abroad) out.foreign = true;
+  if (admin) out.world = {};
   for (let i = 3; i < vals.length; i++) {
     const r = vals[i], sku = String(r[0] || '').trim();
     if (!sku) continue;
+    const glob = hasWorld && String(r[7] || '').trim() === 'Y';
+    const nat = hasWorld ? String(r[8] || '').split(',').map(function (t) { return t.trim(); }).filter(Boolean) : [];
+    if (abroad && !glob && nat.indexOf(country) < 0) continue;
+    if (admin && (glob || nat.length)) out.world[sku] = [glob ? 1 : 0, nat.join(', ')];
     out.products.push([String(r[1] || ''), sku, String(r[2] || ''), Number(r[3]) || 0]);
     if (String(r[4] || '').trim()) out.images[sku] = String(r[4]).trim();
     if (String(r[5] || '').trim()) out.hide.push(sku);
     const d = day(r[6]); if (d) out.newDates[sku] = d;
   }
-  return out.products.length ? out : null;
+  return out.products.length ? out : none;
+}
+/** 거래처 화면에 주는 상품 · 가격. 해외 회원에게는 예전 상품 데이터 열쇠(모든 상품이 들어 있어요)를 주지 않아요 */
+function shop_(a) {
+  const pr = pricing_(a);
+  if (!foreign_(a.country)) return { dataKey: dataKey_(), catalog: catalog_(), pricing: pr };
+  const cat = catalog_(a.country), ok = {};
+  cat.products.forEach(function (p) { ok[p[1]] = 1; });
+  const only = function (m) { const o = {}; Object.keys(m || {}).forEach(function (k) { if (ok[k]) o[k] = m[k]; }); return o; };
+  pr.best = (pr.best || []).filter(function (s) { return ok[s]; });
+  pr.rates = only(pr.rates); pr.links = only(pr.links);
+  return { dataKey: '', catalog: cat, pricing: pr };
+}
+/** 해외 회원: 그 나라에 보이는 상품만 발주할 수 있어요 */
+function checkVisible_(acc, order) {
+  if (!foreign_(acc.country)) return;
+  const cat = catalog_(acc.country), ok = {};
+  cat.products.forEach(function (p) { ok[p[1]] = 1; });
+  cat.hide.forEach(function (s) { delete ok[s]; });
+  order.groups.forEach(function (g) { ((g && g.lines) || []).forEach(function (l) {
+    if (!l || !Object.prototype.hasOwnProperty.call(ok, String(l.sku))) throw new Error('주문할 수 없는 상품이 있어요. 새로고침한 뒤 다시 골라 주세요 · 部分商品無法訂購，請重新整理頁面');
+  }); });
 }
 
 // ---------- 제품별 사입가 비율 (숨긴 '사입가 비율' 탭: SKU | 비율 | 바꾼 시각 | 등급) ----------
@@ -678,6 +714,14 @@ const PROFILE = {
 };
 // 발주하려면 꼭 있어야 하는 정보 (사업자등록증 포함)
 const REQUIRED = ['company', 'person', 'phone', 'bizNo', 'ceo', 'bizType', 'bizItem', 'addr', 'taxEmail'];
+// 해외 거래처: 한국 세금계산서용 정보(업태 · 종목 · 계산서 메일)와 사업자등록증은 없어도 돼요
+const REQUIRED_ABROAD = ['company', 'person', 'phone', 'bizNo', 'addr'];
+function required_(country) { return foreign_(country) ? REQUIRED_ABROAD : REQUIRED; }
+function country_(v) {
+  const c = clean_(v, 20) || HOME;
+  if (COUNTRIES.indexOf(c) < 0) throw new Error('국가를 다시 골라 주세요');
+  return c;
+}
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function acc_(r) {
@@ -688,14 +732,15 @@ function acc_(r) {
     salt: String(v[AC.salt - 1]), hash: String(v[AC.hash - 1]), grade: String(v[AC.grade - 1] || '').trim(),
     memo: String(v[AC.memo - 1] || ''), cert: String(v[AC.cert - 1] || '').trim(), mustChange: !!String(v[AC.mustChange - 1] || '').trim(),
     agreed: !!String(v[AC.agreed - 1] == null ? '' : v[AC.agreed - 1]).trim(),
-    hidePrice: !!String(v[AC.hidePrice - 1] == null ? '' : v[AC.hidePrice - 1]).trim() };
+    hidePrice: !!String(v[AC.hidePrice - 1] == null ? '' : v[AC.hidePrice - 1]).trim(),
+    country: String(v[AC.country - 1] == null ? '' : v[AC.country - 1]).trim() || HOME };
   Object.keys(PROFILE).forEach(function (k) { a[k] = String(v[PROFILE[k][0] - 1] == null ? '' : v[PROFILE[k][0] - 1]).trim(); });
   return a;
 }
 /** 비어 있는 필수 정보 이름들 */
 function missing_(a) {
-  const out = REQUIRED.filter(function (k) { return !a[k]; }).map(function (k) { return PROFILE[k][2]; });
-  if (!a.cert) out.push('사업자등록증');
+  const out = required_(a.country).filter(function (k) { return !a[k]; }).map(function (k) { return PROFILE[k][2]; });
+  if (!a.cert && !foreign_(a.country)) out.push('사업자등록증');
   return out;
 }
 /** 화면에 주는 계정 정보. admin 이면 사업자등록증 주소 · 메모도 */
@@ -704,6 +749,7 @@ function pub_(a, admin) {
     grade: gradeOf_(a).name, hasCert: !!a.cert, mustChange: a.mustChange, missing: missing_(a), agreed: a.agreed };
   Object.keys(PROFILE).forEach(function (k) { o[k] = a[k]; });
   o.hidePrice = !!a.hidePrice;
+  o.country = a.country;
   if (a.hidePrice && !admin) o.grade = '';   // 사입가를 숨긴 거래처에는 등급 이름도 안 보여요
   if (admin) { o.certUrl = a.cert; o.memo = a.memo; }
   return o;
@@ -743,11 +789,16 @@ function email_(v, label) {
   return e;
 }
 /** 받은 정보 정리 (없는 칸은 건드리지 않아요) */
-function cleanProfile_(p) {
+function cleanProfile_(p, country) {
   const out = {};
   p = p || {};
   Object.keys(PROFILE).forEach(function (k) { if (k in p) out[k] = clean_(p[k], PROFILE[k][1]); });
-  if (out.bizNo) {
+  if (out.bizNo && foreign_(country)) {
+    if (country === '대만') {
+      out.bizNo = out.bizNo.replace(/\D/g, '');
+      if (out.bizNo.length !== 8) throw new Error('統一編號請填寫 8 位數字 (사업자번호는 숫자 8자리로 넣어 주세요)');
+    }
+  } else if (out.bizNo) {
     const d = out.bizNo.replace(/\D/g, '');
     if (d.length !== 10) throw new Error('사업자번호는 숫자 10자리로 넣어 주세요');
     out.bizNo = d.slice(0, 3) + '-' + d.slice(3, 5) + '-' + d.slice(5);
@@ -781,10 +832,11 @@ function signup_(req) {
   const id = email_(req.email || req.loginId);
   const pw = String(req.password || '');
   checkPw_(pw);
-  const p = cleanProfile_(req.profile || req);
-  const miss = REQUIRED.filter(function (k) { return !p[k]; }).map(function (k) { return PROFILE[k][2]; });
+  const country = country_((req.profile || {}).country);
+  const p = cleanProfile_(req.profile || req, country);
+  const miss = required_(country).filter(function (k) { return !p[k]; }).map(function (k) { return PROFILE[k][2]; });
   if (miss.length) throw new Error(miss.join(', ') + '을(를) 넣어 주세요');
-  if (!req.cert || !req.cert.data) throw new Error('사업자등록증을 첨부해 주세요');
+  if (!foreign_(country) && (!req.cert || !req.cert.data)) throw new Error('사업자등록증을 첨부해 주세요');
   if (req.agree !== true) throw new Error('개인정보 수집·이용에 동의해 주세요');
   // 가입 신청 남용 막기: 1시간에 10건까지 (넘으면 잠시 뒤에)
   const sc = CacheService.getScriptCache(), sn = Number(sc.get('signups') || 0);
@@ -800,6 +852,7 @@ function signup_(req) {
     sh.appendRow(newRow_(id, ACC_LABEL.pending, '', salt, hash_(salt, pw), '', url, ''));
     writeProfile_(sh, sh.getLastRow(), p);
     sh.getRange(sh.getLastRow(), AC.agreed).setValue(new Date());
+    sh.getRange(sh.getLastRow(), AC.country).setValue(country);
     sc.put('signups', String(sn + 1), 3600);
     return { id: id, company: p.company, status: 'pending' };
   } finally { lock.releaseLock(); }
@@ -824,13 +877,13 @@ function login_(loginId, pw) {
     throw new Error('메일 주소나 비밀번호가 맞지 않아요');
   }
   cache.remove(fk);
-  if (a.status === 'pending') throw new Error('아직 가입 승인 전이에요. 삼묘상점에서 승인하면 로그인할 수 있어요');
+  if (a.status === 'pending') throw new Error('아직 가입 승인 전이에요. 삼묘상점에서 승인하면 로그인할 수 있어요' + (a.country === '대만' ? ' · 帳號審核中，核准後即可登入' : ''));
   if (a.status === 'stopped') throw new Error('이용이 멈춘 계정이에요. 삼묘상점에 문의해 주세요');
   const props = PropertiesService.getScriptProperties();
   cleanTokens_(props);
   const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
   props.setProperty('tok:' + token, JSON.stringify({ id: a.id, exp: Date.now() + TOKEN_DAYS * 86400000 }));
-  return { token: token, account: pub_(a), dataKey: dataKey_(), catalog: catalog_(), pricing: pricing_(a) };
+  return Object.assign({ token: token, account: pub_(a) }, shop_(a));
 }
 
 function cleanTokens_(props) {
@@ -854,8 +907,8 @@ function session_(token) {
 
 /** 거래처: 내 정보 고치기 (사업자등록증을 새로 올리면 바꿔요) */
 function updateProfile_(acc, profile, cert) {
-  const p = cleanProfile_(profile);
-  const blank = REQUIRED.filter(function (k) { return k in p && !p[k]; }).map(function (k) { return PROFILE[k][2]; });
+  const p = cleanProfile_(profile, acc.country);
+  const blank = required_(acc.country).filter(function (k) { return k in p && !p[k]; }).map(function (k) { return PROFILE[k][2]; });
   if (blank.length) throw new Error(blank.join(', ') + '을(를) 비워 둘 수 없어요');
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
@@ -887,7 +940,8 @@ function agree_(acc) {
 
 /** 관리자: 거래처 미리 등록 (바로 승인 · 임시 비밀번호) → { account, password } */
 function createAccount_(profile, grade, cert, password) {
-  const p = cleanProfile_(profile);
+  const country = country_(profile && profile.country);
+  const p = cleanProfile_(profile, country);
   const id = email_(profile && profile.email);
   if (!p.company) throw new Error('상호를 넣어 주세요');
   const g = grades_().filter(function (x) { return x.name === String(grade || ''); })[0] || defaultGrade_();
@@ -900,6 +954,7 @@ function createAccount_(profile, grade, cert, password) {
     sh.appendRow(newRow_(id, ACC_LABEL.approved, new Date(), salt, hash_(salt, pw), g.name, url, '임시 비밀번호'));
     const row = sh.getLastRow();
     writeProfile_(sh, row, p);
+    sh.getRange(row, AC.country).setValue(country);
     if (profile && profile.memo) sh.getRange(row, AC.memo).setValue(text_(clean_(profile.memo, 200)));
     SpreadsheetApp.flush();
     return { account: pub_(findAcc_(id), true), password: pw };
@@ -909,12 +964,14 @@ function createAccount_(profile, grade, cert, password) {
 function adminUpdate_(id, profile, cert) {
   const a = findAcc_(id);
   if (!a) throw new Error('거래처를 찾지 못했어요');
-  const p = cleanProfile_(profile);
+  const country = profile && 'country' in profile ? country_(profile.country) : a.country;
+  const p = cleanProfile_(profile, country);
   if ('company' in p && !p.company) throw new Error('상호는 비워 둘 수 없어요');
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const sh = accSheet_();
     writeProfile_(sh, a.row, p);
+    if (country !== a.country) sh.getRange(a.row, AC.country).setValue(country);
     if (profile && 'memo' in profile) sh.getRange(a.row, AC.memo).setValue(text_(clean_(profile.memo, 200)));
     if (cert && cert.data) sh.getRange(a.row, AC.cert).setValue(saveCert_(a.id, p.company || a.company, cert));
     SpreadsheetApp.flush();
@@ -988,6 +1045,7 @@ function saveOrder_(acc, order) {
   if (acc.mustChange) throw new Error('임시 비밀번호를 먼저 바꿔 주세요 (오른쪽 위 내 정보)');
   const miss = missing_(acc);
   if (miss.length) throw new Error('내 정보에서 ' + miss.join(', ') + '을(를) 먼저 넣어 주세요');
+  checkVisible_(acc, order);
   reprice_(acc, order);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -1164,6 +1222,7 @@ function stamp_(d) { return Utilities.formatDate(d, TZ, 'MM/dd HH:mm'); }
 /** 거래처가 발주를 고쳐요: 확인 전 → 바로 수정 / 확인 완료 → 수정 요청 */
 function editOrder_(acc, id, order) {
   checkOrder_(order);
+  checkVisible_(acc, order);
   reprice_(acc, order);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
