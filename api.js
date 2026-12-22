@@ -86,6 +86,8 @@
     /** 거래처 정보 고치기 → 바뀐 거래처 */
     async updateAccount(id, profile, cert, key) { return (await call("updateAccount", { id, profile, cert, key })).account; },
     async setGrade(id, grade, key) { return (await call("setGrade", { id, grade, key })).account; },
+    /** 거래처 화면에서 사입가 · 비율 숨기기 (사장님만) */
+    async setHidePrice(id, on, key) { return (await call("setHidePrice", { id, on, key })).account; },
     /** 등급 목록 저장 [{ name, rate, isDefault, from }] → 저장된 등급 목록 */
     async saveGrades(grades, key) { return (await call("saveGrades", { grades, key })).grades; },
     /** status = "pending" | "approved" | "stopped" */

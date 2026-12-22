@@ -102,7 +102,7 @@
     $("#accList").innerHTML = rows.length ? rows.map((a) => `
       <div class="acc-row" data-id="${esc(a.id)}">
         <div class="acc-who">
-          <b>${esc(a.company)}${a.agreed === false && a.status !== "stopped" ? ` <span class="acc-tag warn" title="다음 로그인 때 동의 화면이 나와요">개인정보 동의 전</span>` : ""}${a.mustChange ? ` <span class="acc-tag">임시 비밀번호</span>` : ""}${a.missing && a.missing.length ? ` <span class="acc-tag warn" title="${esc(a.missing.join(", "))}">정보 ${a.missing.length}개 비어 있음</span>` : ""}</b>
+          <b>${esc(a.company)}${a.agreed === false && a.status !== "stopped" ? ` <span class="acc-tag warn" title="다음 로그인 때 동의 화면이 나와요">개인정보 동의 전</span>` : ""}${a.mustChange ? ` <span class="acc-tag">임시 비밀번호</span>` : ""}${a.hidePrice ? ` <span class="acc-tag" title="이 거래처 화면에는 사입가 · 비율이 안 보여요">사입가 숨김</span>` : ""}${a.missing && a.missing.length ? ` <span class="acc-tag warn" title="${esc(a.missing.join(", "))}">정보 ${a.missing.length}개 비어 있음</span>` : ""}</b>
           <small>메일 <code>${esc(a.id)}</code> · ${esc(a.person || "-")} · ${esc(a.phone || "-")}</small>
           <small>${a.bizNo ? `사업자 ${esc(a.bizNo)} · 대표 ${esc(a.ceo || "-")} · ` : ""}${a.taxEmail ? `계산서 ${esc(a.taxEmail)} · ` : ""}${a.certUrl ? `<a href="${esc(/^https:\/\//.test(a.certUrl) ? a.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 ↗</a>` : "사업자등록증 없음"}</small>
           <small>가입 ${when(a.createdAt)}${a.approvedAt ? ` · 승인 ${when(a.approvedAt)}` : ""}${a.memo ? ` · 메모: ${esc(a.memo)}` : ""}</small>
@@ -111,6 +111,7 @@
           <button type="button" data-act="info">정보</button>
           ${state.grades.length && a.status !== "stopped" ? `<label class="acc-grade">등급 <select data-grade aria-label="${esc(a.company)} 등급">${state.grades.map((g) =>
             `<option value="${esc(g.name)}"${g.name === a.grade ? " selected" : ""}>${esc(g.name)} · ${pct(g.rate)}%</option>`).join("")}</select></label>` : ""}
+          ${a.status !== "stopped" ? `<label class="acc-grade" title="숨김: 이 거래처 화면에서 사입가 · 비율(%)을 빼고 소비자가만 보여요. 발주 금액은 그대로 등급 비율로 계산돼요">사입가 <select data-hide aria-label="${esc(a.company)} 사입가 노출"><option value="">노출</option><option value="1"${a.hidePrice ? " selected" : ""}>숨김</option></select></label>` : ""}
           ${a.status === "pending" ? `<button type="button" class="primary" data-act="approved">승인</button><button type="button" data-act="stopped">거절</button>` : ""}
           ${a.status === "approved" ? `<button type="button" data-act="reset">비밀번호 초기화</button><button type="button" data-act="stopped">이용 정지</button>` : ""}
           ${a.status === "stopped" ? `<button type="button" data-act="approved">다시 승인</button>` : ""}
@@ -122,6 +123,19 @@
 
   // ---- 거래처 등급 바꾸기 (고르면 바로 저장) ----
   $("#accList").addEventListener("change", async (e) => {
+    const hs = e.target.closest("select[data-hide]");
+    if (hs) {   // 사입가 노출 · 숨김 (고르면 바로 저장)
+      const a = state.list.find((x) => x.id === hs.closest(".acc-row").dataset.id); if (!a) return;
+      const before = a.hidePrice ? "1" : "";
+      hs.disabled = true;
+      try {
+        Object.assign(a, await API.setHidePrice(a.id, hs.value === "1", window.AdminKey.get()));
+        toast(a.hidePrice ? `${a.company} 화면에서 사입가 · 비율을 숨겼어요. 소비자가만 보여요` : `${a.company} 화면에 사입가 · 비율을 다시 보여요`);
+        render();
+      } catch (err) { hs.value = before; onKeyError(err); }
+      finally { hs.disabled = false; }
+      return;
+    }
     const sel = e.target.closest("select[data-grade]"); if (!sel) return;
     const id = sel.closest(".acc-row").dataset.id;
     const a = state.list.find((x) => x.id === id); if (!a) return;

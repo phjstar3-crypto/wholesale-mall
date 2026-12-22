@@ -44,8 +44,11 @@
     return s.size > 1 ? 0 : s.size ? [...s][0] : pctOf(o.rate || 1);
   }
   const discount = (o) => `${100 - ratePct(o)}%`;
-  const rateNote = (o) => (ratePct(o) ? `사입가 = 소비자가의 ${ratePct(o)}%` : "사입가 = 품목별 비율 적용");
-  const hasDiscount = (o) => ratePct(o) !== 100;
+  const rateNote = (o) => o.hidden ? "금액은 소비자가 기준이에요" : (ratePct(o) ? `사입가 = 소비자가의 ${ratePct(o)}%` : "사입가 = 품목별 비율 적용");
+  const hasDiscount = (o) => !o.hidden && ratePct(o) !== 100;
+  // 사입가를 숨긴 거래처의 발주(서버가 hidden 표시): 사입가 대신 단가, 합계는 그냥 총 합계
+  const W = (o) => (o.hidden ? "단가" : "사입가");
+  const TOT = (o) => (o.hidden ? "총 합계" : "총 합계 (사입가)");
   const eyebrow = (o) => (o.title || "").replace(/\s*주문하기\s*/, " ").replace(/\s+/g, " ").trim();
   const fileBase = (o) => `사입주문_${(o.customer.company || "업체").replace(/[\\/:*?"<>|]/g, "")}_${stamp(o.createdAt)}`;
   const amountText = (l) => (l.price ? won(l.amount) : "문의");
@@ -66,7 +69,7 @@
     if (kindText(c)) out.push(`주문 내용: ${kindText(c)}`);
     if (c.date) out.push(`희망 출고일: ${c.date}`);
     if (c.memo) out.push(`요청사항: ${c.memo}`);
-    out.push("", "─ 주문 상품 (상품명 / 소비자가 / 사입가 / 수량 / 합계) ─");
+    out.push("", `─ 주문 상품 (상품명 / 소비자가 / ${W(o)} / 수량 / 합계) ─`);
     for (const g of o.groups) {
       out.push("", `■ ${g.category}`);
       for (const l of g.lines) out.push(`${l.name} / ${l.retail ? won(l.retail) : "문의"} / ${l.price ? won(l.price) : "문의"} / ${l.qty}개 / ${amountText(l)}`);
@@ -74,7 +77,7 @@
     }
     out.push("", "────────────", `총 ${t.kinds}종 ${t.qty}개`);
     if (hasDiscount(o)) out.push(`소비자가 합계 ${won(t.retail)} → ${rateNote(o)}`);
-    out.push(`총 합계(사입가) : ${won(t.amount)}${t.ask ? " + 가격 문의 품목" : ""}`);
+    out.push(`${o.hidden ? "총 합계" : "총 합계(사입가)"} : ${won(t.amount)}${t.ask ? " + 가격 문의 품목" : ""}`);
     return out.join("\n");
   }
 
@@ -141,14 +144,14 @@
       <section class="doc-top">
         <dl class="doc-info">${info.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
         <div class="doc-total">
-          <span>총 합계 (사입가)</span>
+          <span>${TOT(o)}</span>
           <strong>${won(t.amount)}${t.ask ? " +" : ""}</strong>
           <small>${t.kinds}종 ${num(t.qty)}개${hasDiscount(o) ? ` · 소비자가 ${won(t.retail)}에서 ${ratePct(o) ? `${discount(o)} 할인` : "품목별 할인"}` : ""}</small>
         </div>
       </section>
       <table class="doc-table">
         <colgroup><col class="c-no"><col class="c-sku"><col><col class="c-n"><col class="c-n"><col class="c-q"><col class="c-a"></colgroup>
-        <thead><tr><th>No</th><th>SKU</th><th>상품명</th><th>소비자가</th><th>사입가</th><th>수량</th><th>합계</th></tr></thead>
+        <thead><tr><th>No</th><th>SKU</th><th>상품명</th><th>소비자가</th><th>${W(o)}</th><th>수량</th><th>합계</th></tr></thead>
         ${o.groups.map((g) => `<tbody>
           <tr class="cat"><td colspan="7">${esc(g.category)}<span>${g.lines.length}종</span></td></tr>
           ${g.lines.map((l) => `<tr>
@@ -157,7 +160,7 @@
             <td class="q">${num(l.qty)}</td><td class="a">${l.price ? num(l.amount) : "문의"}</td></tr>`).join("")}
           <tr class="sub"><td colspan="5">${esc(g.category)} 소계</td><td class="q">${num(g.qty)}</td><td class="a">${num(g.amount)}</td></tr>
         </tbody>`).join("")}
-        <tfoot><tr><td colspan="5">총 합계 (사입가)</td><td class="q">${num(t.qty)}</td><td class="a">${won(t.amount)}</td></tr></tfoot>
+        <tfoot><tr><td colspan="5">${TOT(o)}</td><td class="q">${num(t.qty)}</td><td class="a">${won(t.amount)}</td></tr></tfoot>
       </table>
       <p class="doc-note">금액 단위: 원 · ${rateNote(o)}${t.ask ? " · '문의' 품목은 별도 안내" : ""}</p>
     </article>`;
@@ -218,10 +221,10 @@
     add(26, [{ v: "품목 / 수량", s: "label", span: 2 }, { v: `${t.kinds}종 / ${num(t.qty)}개`, s: "value", span: 5 }]);
     add(26, [{ v: "소비자가 합계", s: "label", span: 2 }, { v: won(t.retail), s: "value", span: 5 }]);
     const grand = { v: t.amount, s: "grandValue", span: 5 };
-    add(40, [{ v: "  총 합계 (사입가)", s: "grandLabel", span: 2 }, grand]);
+    add(40, [{ v: "  " + TOT(o), s: "grandLabel", span: 2 }, grand]);
     gap(22);
 
-    const headerRow = add(30, ["No", "SKU", "상품명", "소비자가", `사입가 (${discount(o)} 할인)`, "수량", "합계"].map((v) => ({ v, s: "th" })));
+    const headerRow = add(30, ["No", "SKU", "상품명", "소비자가", o.hidden ? "단가" : `사입가 (${discount(o)} 할인)`, "수량", "합계"].map((v) => ({ v, s: "th" })));
     const subRows = [];
     let no = 0;
     for (const g of o.groups) {
@@ -249,7 +252,7 @@
     }
     gap(12);
     const totRow = add(42, [
-      { v: "총 합계 (사입가)", s: "totLabel", span: 5 },
+      { v: TOT(o), s: "totLabel", span: 5 },
       { f: subRows.map((n) => `G${n}`).join("+") || "0", v: t.qty, s: "totQty" },
       { f: subRows.map((n) => `H${n}`).join("+") || "0", v: t.amount, s: "totAmt" },
     ]);

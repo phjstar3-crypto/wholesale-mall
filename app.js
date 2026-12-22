@@ -122,6 +122,7 @@
   // 빨간 % = 소비자가의 몇 % 로 사입하는지 (예: 60% → 소비자가 10,000원이면 사입가 6,000원)
   const pct = (r) => Math.round(r * 100);
   const ADMIN = !!(window.Session && window.Session.preview);   // 관리자 미리보기에서만 % 를 바꿀 수 있어요
+  const HIDE = !!window.PRICE_HIDE && !ADMIN;   // 사입가를 숨긴 거래처: 사입가 · 비율 없이 소비자가만 보여요
   function priceHtml(p) {
     const tag = ADMIN
       ? `<button type="button" class="rate-edit${RATES[p.sku] ? " custom" : ""}" data-rate title="사입가 비율 바꾸기 (소비자가의 ${pct(p.rate)}%)">${pct(p.rate)}%<span aria-hidden="true">✎</span></button>`
@@ -341,12 +342,12 @@
     const num = (n) => (n ? n.toLocaleString("ko-KR") : "문의");
     $("#cartItems").innerHTML = lines.length
       ? `<table class="ct">
-          <colgroup><col><col class="c-r"><col class="c-w"><col class="c-q"><col class="c-a"><col class="c-x"></colgroup>
-          <thead><tr><th>상품명</th><th>소비자가</th><th>사입가</th><th>수량</th><th>합계</th><th></th></tr></thead>
+          <colgroup><col><col class="c-r">${HIDE ? "" : `<col class="c-w">`}<col class="c-q"><col class="c-a"><col class="c-x"></colgroup>
+          <thead><tr><th>상품명</th><th>소비자가</th>${HIDE ? "" : "<th>사입가</th>"}<th>수량</th><th>합계</th><th></th></tr></thead>
           ${cartGroups(lines).map((g) => `
-            <tbody class="gap"><tr><td colspan="6"></td></tr></tbody>
+            <tbody class="gap"><tr><td colspan="${HIDE ? 5 : 6}"></td></tr></tbody>
             <tbody class="grp">
-            <tr class="cat"><td colspan="6">${esc(g.category)}</td></tr>
+            <tr class="cat"><td colspan="${HIDE ? 5 : 6}">${esc(g.category)}</td></tr>
             ${g.lines.map((l) => {
               const [prefix, title] = splitName(l.name);
               return `<tr class="item ci" data-sku="${l.sku}">
@@ -354,13 +355,13 @@
                   ? `<img class="ci-thumb" src="${esc(l.image)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ci-thumb noimg'}))">`
                   : `<span class="ci-thumb noimg" aria-hidden="true"></span>`}<span>${prefix ? `<small>${esc(prefix)}</small>` : ""}${esc(title)}</span></div></td>
                 <td class="r">${num(l.retail)}</td>
-                <td class="w">${num(l.price)}</td>
+                ${HIDE ? "" : `<td class="w">${num(l.price)}</td>`}
                 <td class="q">${l.qty}</td>
                 <td class="a">${l.price ? num(l.amount) : "문의"}</td>
                 <td><button type="button" class="x" aria-label="${esc(l.name)} 삭제">✕</button></td>
               </tr>`;
             }).join("")}
-            <tr class="sub"><td colspan="3">${esc(g.category)} 소계</td><td class="q">${g.qty}</td><td class="a">${num(g.amount)}</td><td></td></tr>
+            <tr class="sub"><td colspan="${HIDE ? 2 : 3}">${esc(g.category)} 소계</td><td class="q">${g.qty}</td><td class="a">${num(g.amount)}</td><td></td></tr>
             </tbody>
           `).join("")}
         </table>
@@ -392,6 +393,7 @@
       status: "new",
       title: document.title,
       rate: RATE,
+      ...(HIDE ? { hidden: true } : {}),
       customer: {
         company: trim(f.company), person: trim(f.person), phone: trim(f.phone),
         address: trim(f.address), date: trim(f.date), memo: trim(f.memo),
