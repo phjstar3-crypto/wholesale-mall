@@ -3,6 +3,7 @@
   "use strict";
 
   const API = window.OrderAPI;
+  const PF = window.ProfileForm;
   const $ = (s) => document.querySelector(s);
   const { esc } = window.OrderDoc;
   const toast = (m) => window.toast(m);
@@ -102,9 +103,9 @@
     $("#accList").innerHTML = rows.length ? rows.map((a) => `
       <div class="acc-row" data-id="${esc(a.id)}">
         <div class="acc-who">
-          <b>${esc(a.company)}${a.agreed === false && a.status !== "stopped" ? ` <span class="acc-tag warn" title="다음 로그인 때 동의 화면이 나와요">개인정보 동의 전</span>` : ""}${a.mustChange ? ` <span class="acc-tag">임시 비밀번호</span>` : ""}${a.hidePrice ? ` <span class="acc-tag" title="이 거래처 화면에는 사입가 · 비율이 안 보여요">사입가 숨김</span>` : ""}${a.missing && a.missing.length ? ` <span class="acc-tag warn" title="${esc(a.missing.join(", "))}">정보 ${a.missing.length}개 비어 있음</span>` : ""}</b>
+          <b>${esc(a.company)}${PF.abroad(a.country) ? ` <span class="acc-tag" title="해외 회원: 글로벌 체크 상품과 '${esc(a.country)}'을(를) 고른 상품만 보여요">해외 · ${esc(a.country)}</span>` : ""}${a.agreed === false && a.status !== "stopped" ? ` <span class="acc-tag warn" title="다음 로그인 때 동의 화면이 나와요">개인정보 동의 전</span>` : ""}${a.mustChange ? ` <span class="acc-tag">임시 비밀번호</span>` : ""}${a.hidePrice ? ` <span class="acc-tag" title="이 거래처 화면에는 사입가 · 비율이 안 보여요">사입가 숨김</span>` : ""}${a.missing && a.missing.length ? ` <span class="acc-tag warn" title="${esc(a.missing.join(", "))}">정보 ${a.missing.length}개 비어 있음</span>` : ""}</b>
           <small>메일 <code>${esc(a.id)}</code> · ${esc(a.person || "-")} · ${esc(a.phone || "-")}</small>
-          <small>${a.bizNo ? `사업자 ${esc(a.bizNo)} · 대표 ${esc(a.ceo || "-")} · ` : ""}${a.taxEmail ? `계산서 ${esc(a.taxEmail)} · ` : ""}${a.certUrl ? `<a href="${esc(/^https:\/\//.test(a.certUrl) ? a.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 ↗</a>` : "사업자등록증 없음"}</small>
+          <small>${a.bizNo ? `사업자 ${esc(a.bizNo)} · 대표 ${esc(a.ceo || "-")} · ` : ""}${a.taxEmail ? `계산서 ${esc(a.taxEmail)} · ` : ""}${a.certUrl ? `<a href="${esc(/^https:\/\//.test(a.certUrl) ? a.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 ↗</a>` : PF.abroad(a.country) ? "증명 서류 없음 (선택)" : "사업자등록증 없음"}</small>
           <small>가입 ${when(a.createdAt)}${a.approvedAt ? ` · 승인 ${when(a.approvedAt)}` : ""}${a.memo ? ` · 메모: ${esc(a.memo)}` : ""}</small>
         </div>
         <div class="acc-act">
@@ -200,7 +201,6 @@
 
 
   // ---- 거래처 등록 (미리 가입) · 정보 보기 · 고치기 ----
-  const PF = window.ProfileForm;
   // 처음 비밀번호는 이 창(탭)에서만 기억해요
   const INIT_PW = "samyo-init-pw";
   const initPw = () => { try { return sessionStorage.getItem(INIT_PW) || ""; } catch { return ""; } };
@@ -217,14 +217,14 @@
         ${isNew ? `<label><span class="lb">메일 주소 (로그인 아이디)<b aria-hidden="true">*</b></span><input name="email" type="email" required maxlength="100" autocomplete="off"></label>
         <label>등급<select name="grade" class="pf-sel">${state.grades.map((g) => `<option value="${esc(g.name)}"${g.isDefault ? " selected" : ""}>${esc(g.name)} · ${pct(g.rate)}%</option>`).join("")}</select></label>
         <label><span class="lb">처음 비밀번호 (비우면 자동으로 만들어요 · 4자 이상)</span><input name="initPw" maxlength="100" autocomplete="off" spellcheck="false" value="${esc(initPw())}"></label>` : ""}
-        ${PF.fields(v, { req: false, sameEmail: true })}
+        ${PF.fields(v, { req: false, sameEmail: true, pickCountry: true })}
         ${!isNew && v.certUrl ? `<a class="pf-cert" href="${esc(/^https:\/\//.test(v.certUrl) ? v.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 보기 ↗</a>` : ""}
         <label>메모 (거래처에는 안 보여요)<input name="memo" maxlength="200" value="${esc(v.memo || "")}"></label>
         <p class="err" role="alert"></p>
         <div class="acts"><span class="sp"></span><button type="button" data-close>닫기</button><button type="submit" class="go">${isNew ? "등록하고 임시 비밀번호 만들기" : "저장"}</button></div>
       </form>`);
     const form = d.querySelector("form"), err = d.querySelector(".err"), btn = d.querySelector(".go");
-    PF.bind(form, { email: () => (isNew ? form.elements.email.value.trim() : v.email) });
+    PF.bind(form, { email: () => (isNew ? form.elements.email.value.trim() : v.email), pick: { v: { ...v }, opt: { req: false, sameEmail: true } } });
     d.querySelector("[data-close]").addEventListener("click", () => d.close());
     if (isNew) form.elements.initPw.addEventListener("input", () => { try { sessionStorage.setItem(INIT_PW, form.elements.initPw.value.trim()); } catch {} });
     form.addEventListener("submit", async (e) => {

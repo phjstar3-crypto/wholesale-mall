@@ -296,7 +296,9 @@
       ? bestHtml + Object.entries(groups).map(([cat, items]) =>
           `<section class="group"><h2>${esc(cat)}<span class="muted">${items.length}</span>${newCats.has(cat) ? newBadge("group-new") : ""}</h2><div class="grid">${items.map(cardHtml).join("")}</div></section>`
         ).join("")
-      : `<p class="muted">조건에 맞는 상품이 없습니다.</p>`;
+      : window.SHOP_FOREIGN && !products.length
+        ? `<p class="muted">지금 주문할 수 있는 상품을 준비하고 있어요.<br><span lang="zh-Hant">商品準備中，請稍後再試。</span></p>`
+        : `<p class="muted">조건에 맞는 상품이 없습니다.</p>`;
   }
 
   function updateCard(sku) {

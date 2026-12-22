@@ -11,7 +11,9 @@
   .pf label b{color:#d6343f;font-weight:600;margin-left:2px}
   .pf input:not([type=file]):not([type=checkbox]){width:100%;box-sizing:border-box;height:46px;border-radius:12px;border:0;background:#f2f1ef;padding:0 14px;
     font:inherit;font-size:15px;color:#1b2533;outline:none}
-  .pf input:focus{box-shadow:0 0 0 2px #1e4d76}
+  .pf select[name=country]{width:100%;box-sizing:border-box;height:46px;border-radius:12px;border:0;background:#f2f1ef;padding:0 12px;font:inherit;font-size:15px;color:#1b2533}
+  .pf .pf-body{display:grid;gap:10px;min-width:0}
+  .pf input:focus,.pf select[name=country]:focus{box-shadow:0 0 0 2px #1e4d76;outline:none}
   .pf input[readonly]{color:#8a919b}
   .pf .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
   .pf .pf-row{display:flex;gap:8px;align-items:end;padding:0;border:0;background:none}
@@ -50,10 +52,49 @@
   const input = (k, label, v, o = {}) =>
     `<label><span class="lb">${esc(label)}${o.req ? R : ""}</span><input name="${k}" value="${esc(v[k])}"${o.type ? ` type="${o.type}"` : ""}${o.max ? ` maxlength="${o.max}"` : ""}${o.ph ? ` placeholder="${esc(o.ph)}"` : ""}${o.auto ? ` autocomplete="${o.auto}"` : ""}${o.im ? ` inputmode="${o.im}"` : ""}${o.req ? " required" : ""}></label>`;
 
-  /** 정보 칸 HTML. v = 지금 값, req = 필수 표시 · 확인, certNote = 사업자등록증 안내 */
+  // ---- 나라 ----
+  const COUNTRIES = (window.ORDER_CONFIG || {}).countries || [{ name: "대한민국", label: "대한민국 (Korea)" }];
+  const HOME = COUNTRIES[0].name;
+  const abroad = (c) => !!c && c !== HOME;
+  /** 나라 고르기 칸 (목록에 없는 나라로 등록된 거래처면 그 나라도 보여요) */
+  function countrySelect(cur) {
+    style();
+    const list = COUNTRIES.some((c) => c.name === (cur || HOME)) ? COUNTRIES : [...COUNTRIES, { name: cur, label: cur }];
+    return `<label><span class="lb">국가 · 國家 (Country)${R}</span><select name="country">${list.map((c) =>
+      `<option value="${esc(c.name)}"${c.name === (cur || HOME) ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>`;
+  }
+  // 해외 거래처 양식: 한국어와 그 나라 말을 같이 써요 (대만은 중국어 번체, 그 밖은 영어)
+  const WORDS = {
+    "대만": { company: "公司名稱", bizNo: "統一編號", ceo: "負責人", person: "聯絡人", phone: "聯絡電話", addr: "地址", cert: "公司登記證明文件", opt: "選填", pick: "選擇檔案", file: "圖片(JPG · PNG) 或 PDF", have: "已上傳 · 重新上傳即可更換", bizPh: "8位數字" },
+    en: { company: "Company", bizNo: "Business No.", ceo: "Representative", person: "Contact person", phone: "Phone", addr: "Address", cert: "Business registration", opt: "optional", pick: "Choose file", file: "Image (JPG · PNG) or PDF", have: "Uploaded · choose a file to replace", bizPh: "" },
+  };
+  const wordsOf = (c) => WORDS[c] || WORDS.en;
+  function abroadFields(v, q) {
+    const w = wordsOf(v.country);
+    return `
+      ${input("company", `상호 · ${w.company}`, v, { req: q, max: 60, auto: "organization" })}
+      <div class="two">
+        ${input("bizNo", `사업자번호 · ${w.bizNo}`, v, { req: q, max: 20, ph: w.bizPh })}
+        ${input("ceo", `대표자명 · ${w.ceo} (${w.opt})`, v, { max: 30 })}
+      </div>
+      <div class="two">
+        ${input("person", `담당자 · ${w.person}`, v, { req: q, max: 30, auto: "name" })}
+        ${input("phone", `연락처 · ${w.phone}`, v, { req: q, max: 30, type: "tel", auto: "tel" })}
+      </div>
+      ${input("addr", `주소 · ${w.addr}`, v, { req: q, max: 120, auto: "street-address" })}
+      <label><span class="lb">사업자 증명 서류 · ${w.cert} (${w.opt})</span>
+        <span class="file${v.hasCert ? " on" : ""}"><input type="file" name="cert" accept="image/*,application/pdf">
+          <span class="btn">${w.pick}</span><span class="nm" data-empty="${esc(w.file)}">${v.hasCert ? w.have : w.file}</span></span>
+      </label>`;
+  }
+
+  /** 정보 칸 HTML. v = 지금 값(v.country 가 해외면 해외 양식), req = 필수 표시 · 확인, certNote = 사업자등록증 안내,
+   *  pickCountry = 나라 고르기 칸도 (고르면 bind 가 양식을 바꿔요) */
   function fields(v = {}, opt = {}) {
     style();
+    if (opt.pickCountry) return `${countrySelect(v.country)}<div class="pf-body">${fields(v, { ...opt, pickCountry: false })}</div>`;
     const q = opt.req !== false;
+    if (abroad(v.country)) return abroadFields(v, q);
     return `
       ${input("company", "상호", v, { req: q, max: 60, auto: "organization" })}
       <div class="two">
@@ -81,9 +122,22 @@
 
   /** 주소 검색(다음 우편번호) · 사업자번호 모양 · 파일 이름 · '가입 메일과 같게' */
   function bind(root, opt = {}) {
+    const body = root.querySelector(".pf-body"), sel = root.querySelector('select[name="country"]');
+    if (opt.pick && body && sel) sel.addEventListener("change", () => {
+      // 적은 내용은 남겨 두고 고른 나라의 양식으로 바꿔요
+      const v = { ...opt.pick.v, country: sel.value };
+      for (const k of KEYS) { const x = body.querySelector(`[name="${k}"]`); if (x) v[k] = x.value; }
+      opt.pick.v = v;
+      body.innerHTML = fields(v, opt.pick.opt);
+      bindBody(body, opt);
+    });
+    bindBody(root, opt);
+  }
+  function bindBody(root, opt) {
     const el = (n) => root.querySelector(`[name="${n}"]`);
+    const home = !!root.querySelector('[name="taxEmail"]');   // 국내 양식일 때만 사업자번호를 000-00-00000 모양으로
     root.querySelector('[data-pf="addr"]')?.addEventListener("click", () => searchAddr((a) => { el("addr").value = a; el("addr2").focus(); }));
-    el("bizNo")?.addEventListener("input", (e) => {
+    if (home) el("bizNo")?.addEventListener("input", (e) => {
       const d = e.target.value.replace(/\D/g, "").slice(0, 10);
       e.target.value = d.length > 5 ? `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}` : d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d;
     });
@@ -91,7 +145,7 @@
     el("cert")?.addEventListener("change", (e) => {
       const f = e.target.files[0], box = e.target.closest(".file");
       box.classList.toggle("on", !!f);
-      box.querySelector(".nm").textContent = f ? f.name : "사진(JPG · PNG) 또는 PDF";
+      box.querySelector(".nm").textContent = f ? f.name : box.querySelector(".nm").dataset.empty || "사진(JPG · PNG) 또는 PDF";
     });
   }
 
@@ -112,6 +166,7 @@
   async function read(form) {
     const profile = {};
     for (const k of KEYS) if (form.elements[k]) profile[k] = form.elements[k].value.trim();
+    if (form.elements.country) profile.country = form.elements.country.value;
     const f = form.elements.cert && form.elements.cert.files[0];
     return { profile, cert: f ? await fileData(f) : null };
   }
@@ -149,5 +204,5 @@
     return d;
   }
 
-  window.ProfileForm = { fields, bind, read, fileData, modal, esc, KEYS };
+  window.ProfileForm = { fields, bind, read, fileData, modal, esc, KEYS, countrySelect, abroad, HOME, COUNTRIES };
 })();

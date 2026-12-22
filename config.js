@@ -14,6 +14,13 @@ window.ORDER_CONFIG = {
   // 최소 주문 금액 (0이면 제한 없음)
   minOrderAmount: 0,
 
+  // 가입할 때 고를 수 있는 나라. 첫 번째가 국내(한국 사업자 양식)이고, 나머지는 해외 양식이에요.
+  // name 은 상품 시트 '글로벌 국가'에 쓰는 이름과 똑같아야 해요. 예: { name: "일본", label: "일본 · 日本 (Japan)" }
+  countries: [
+    { name: "대한민국", label: "대한민국 (Korea)" },
+    { name: "대만", label: "대만 · 台灣 (Taiwan)" },
+  ],
+
   // 화면에서 숨길 카테고리
   hiddenCategories: [],
 
