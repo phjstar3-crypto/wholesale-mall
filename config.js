@@ -15,10 +15,27 @@ window.ORDER_CONFIG = {
   minOrderAmount: 0,
 
   // 가입할 때 고를 수 있는 나라. 첫 번째가 국내(한국 사업자 양식)이고, 나머지는 해외 양식이에요.
-  // name 은 상품 시트 '글로벌 국가'에 쓰는 이름과 똑같아야 해요. 예: { name: "일본", label: "일본 · 日本 (Japan)" }
+  // name = 상품 시트 '글로벌 국가'에 쓰는 이름과 똑같이, label = 관리자 화면, signup = 해외 가입 화면,
+  // lang = 가입 화면 언어 (zh-Hant 중국어 번체 · zh-Hans 중국어 간체 · ja 일본어, 없으면 영어)
+  // 나라를 새로 넣을 때는 apps-script/Code.gs 의 COUNTRIES 에도 넣어야 해요.
   countries: [
     { name: "대한민국", label: "대한민국 (Korea)" },
-    { name: "대만", label: "대만 · 台灣 (Taiwan)" },
+    { name: "대만", label: "대만 (Taiwan)", signup: "Taiwan · 台灣", lang: "zh-Hant" },
+    { name: "중국", label: "중국 (China)", signup: "China · 中国", lang: "zh-Hans" },
+    { name: "홍콩", label: "홍콩 (Hong Kong)", signup: "Hong Kong · 香港", lang: "zh-Hant" },
+    { name: "일본", label: "일본 (Japan)", signup: "Japan · 日本", lang: "ja" },
+    { name: "미국", label: "미국 (United States)", signup: "United States" },
+    { name: "캐나다", label: "캐나다 (Canada)", signup: "Canada" },
+    { name: "영국", label: "영국 (United Kingdom)", signup: "United Kingdom" },
+    { name: "프랑스", label: "프랑스 (France)", signup: "France" },
+    { name: "독일", label: "독일 (Germany)", signup: "Germany" },
+    { name: "호주", label: "호주 (Australia)", signup: "Australia" },
+    { name: "싱가포르", label: "싱가포르 (Singapore)", signup: "Singapore" },
+    { name: "말레이시아", label: "말레이시아 (Malaysia)", signup: "Malaysia" },
+    { name: "인도네시아", label: "인도네시아 (Indonesia)", signup: "Indonesia" },
+    { name: "태국", label: "태국 (Thailand)", signup: "Thailand" },
+    { name: "베트남", label: "베트남 (Vietnam)", signup: "Vietnam" },
+    { name: "필리핀", label: "필리핀 (Philippines)", signup: "Philippines" },
   ],
 
   // 화면에서 숨길 카테고리

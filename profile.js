@@ -56,6 +56,7 @@
   const COUNTRIES = (window.ORDER_CONFIG || {}).countries || [{ name: "대한민국", label: "대한민국 (Korea)" }];
   const HOME = COUNTRIES[0].name;
   const abroad = (c) => !!c && c !== HOME;
+  const langOf = (c) => (COUNTRIES.find((x) => x.name === c) || {}).lang || "en";
   /** 나라 고르기 칸 (목록에 없는 나라로 등록된 거래처면 그 나라도 보여요) */
   function countrySelect(cur) {
     style();
@@ -63,26 +64,28 @@
     return `<label><span class="lb">국가 · 國家 (Country)${R}</span><select name="country">${list.map((c) =>
       `<option value="${esc(c.name)}"${c.name === (cur || HOME) ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>`;
   }
-  // 해외 거래처 양식: 한국어와 그 나라 말을 같이 써요 (대만은 중국어 번체, 그 밖은 영어)
+  // 해외 거래처 양식: 가입 화면(solo)은 그 나라 말만, 내 정보 · 관리자 화면은 한국어와 같이 써요
   const WORDS = {
-    "대만": { company: "公司名稱", bizNo: "統一編號", ceo: "負責人", person: "聯絡人", phone: "聯絡電話", addr: "地址", cert: "公司登記證明文件", opt: "選填", pick: "選擇檔案", file: "圖片(JPG · PNG) 或 PDF", have: "已上傳 · 重新上傳即可更換", bizPh: "8位數字" },
-    en: { company: "Company", bizNo: "Business No.", ceo: "Representative", person: "Contact person", phone: "Phone", addr: "Address", cert: "Business registration", opt: "optional", pick: "Choose file", file: "Image (JPG · PNG) or PDF", have: "Uploaded · choose a file to replace", bizPh: "" },
+    en: { company: "Company name", bizNo: "Business registration No.", ceo: "Representative", person: "Contact person", phone: "Phone", addr: "Address", cert: "Business registration document", opt: "optional", pick: "Choose file", file: "Image (JPG · PNG) or PDF", have: "Uploaded · choose a file to replace" },
+    "zh-Hant": { company: "公司名稱", bizNo: "公司登記號碼", ceo: "負責人", person: "聯絡人", phone: "聯絡電話", addr: "地址", cert: "公司登記證明文件", opt: "選填", pick: "選擇檔案", file: "圖片(JPG · PNG) 或 PDF", have: "已上傳 · 重新上傳即可更換" },
+    "zh-Hans": { company: "公司名称", bizNo: "统一社会信用代码", ceo: "负责人", person: "联系人", phone: "联系电话", addr: "地址", cert: "营业执照", opt: "选填", pick: "选择文件", file: "图片(JPG · PNG) 或 PDF", have: "已上传 · 重新上传即可更换" },
+    ja: { company: "会社名・店舗名", bizNo: "法人番号または登録番号", ceo: "代表者名", person: "ご担当者名", phone: "電話番号", addr: "住所", cert: "事業者証明書類", opt: "任意", pick: "ファイルを選択", file: "画像(JPG・PNG)またはPDF", have: "登録済み・再アップロードで変更できます" },
   };
-  const wordsOf = (c) => WORDS[c] || WORDS.en;
-  function abroadFields(v, q) {
-    const w = wordsOf(v.country);
+  const wordsOf = (c) => ({ ...WORDS[langOf(c)], ...(c === "대만" ? { bizNo: "統一編號", bizPh: "8位數字" } : {}) });
+  function abroadFields(v, q, solo) {
+    const w = wordsOf(v.country), t = (ko, x) => (solo ? x : `${ko} · ${x}`);
     return `
-      ${input("company", `상호 · ${w.company}`, v, { req: q, max: 60, auto: "organization" })}
+      ${input("company", t("상호", w.company), v, { req: q, max: 60, auto: "organization" })}
       <div class="two">
-        ${input("bizNo", `사업자번호 · ${w.bizNo}`, v, { req: q, max: 20, ph: w.bizPh })}
-        ${input("ceo", `대표자명 · ${w.ceo} (${w.opt})`, v, { max: 30 })}
+        ${input("bizNo", t("사업자번호", w.bizNo), v, { req: q, max: 20, ph: w.bizPh })}
+        ${input("ceo", `${t("대표자명", w.ceo)} (${w.opt})`, v, { max: 30 })}
       </div>
       <div class="two">
-        ${input("person", `담당자 · ${w.person}`, v, { req: q, max: 30, auto: "name" })}
-        ${input("phone", `연락처 · ${w.phone}`, v, { req: q, max: 30, type: "tel", auto: "tel" })}
+        ${input("person", t("담당자", w.person), v, { req: q, max: 30, auto: "name" })}
+        ${input("phone", t("연락처", w.phone), v, { req: q, max: 30, type: "tel", auto: "tel" })}
       </div>
-      ${input("addr", `주소 · ${w.addr}`, v, { req: q, max: 120, auto: "street-address" })}
-      <label><span class="lb">사업자 증명 서류 · ${w.cert} (${w.opt})</span>
+      ${input("addr", t("주소", w.addr), v, { req: q, max: 120, auto: "street-address" })}
+      <label><span class="lb">${t("사업자 증명 서류", w.cert)} (${w.opt})</span>
         <span class="file${v.hasCert ? " on" : ""}"><input type="file" name="cert" accept="image/*,application/pdf">
           <span class="btn">${w.pick}</span><span class="nm" data-empty="${esc(w.file)}">${v.hasCert ? w.have : w.file}</span></span>
       </label>`;
@@ -94,7 +97,7 @@
     style();
     if (opt.pickCountry) return `${countrySelect(v.country)}<div class="pf-body">${fields(v, { ...opt, pickCountry: false })}</div>`;
     const q = opt.req !== false;
-    if (abroad(v.country)) return abroadFields(v, q);
+    if (opt.solo || abroad(v.country)) return abroadFields(v, q, opt.solo);
     return `
       ${input("company", "상호", v, { req: q, max: 60, auto: "organization" })}
       <div class="two">
@@ -204,5 +207,5 @@
     return d;
   }
 
-  window.ProfileForm = { fields, bind, read, fileData, modal, esc, KEYS, countrySelect, abroad, HOME, COUNTRIES };
+  window.ProfileForm = { fields, bind, read, fileData, modal, esc, KEYS, countrySelect, abroad, langOf, HOME, COUNTRIES };
 })();

@@ -23,15 +23,66 @@
     동의하지 않을 수 있지만, 동의하지 않으면 도매몰 가입과 발주를 할 수 없어요.
     <a href="privacy.html" target="_blank" rel="noopener">개인정보 처리방침 전체 보기</a></div>`;
 
-  // 대만 거래처용 (위와 같은 내용)
-  const CONSENT_TW = `<div style="border:1px solid #d9d4cc;border-radius:10px;padding:10px 12px;background:#faf8f5;font-size:13px;line-height:1.7;max-height:190px;overflow:auto;text-align:left">
-    <b>蒐集項目</b> 電子郵件(登入帳號)、密碼(加密儲存)、國家、公司名稱、聯絡人、聯絡電話、統一編號、地址、負責人(選填)、公司登記證明文件(選填)<br>
-    <b>蒐集與使用目的</b> 確認批發客戶身分與審核註冊、受理訂單與出貨、開立交易明細、交易相關聯絡<br>
-    <b>保存期間</b> 至終止交易或要求刪除帳號為止。但依韓國法令，交易紀錄須保存 5 年<br>
-    <b>保存地點</b> Google LLC 雲端伺服器(包含跨境傳輸)<br>
-    您可以不同意，但不同意時將無法註冊及訂購。
-    <a href="privacy.html" target="_blank" rel="noopener">隱私權政策全文(韓文)</a></div>`;
-  const consentBox = (country) => (country === "대만" ? CONSENT_TW : CONSENT_BOX);
+  // ---- 해외 가입 화면 문구: 영어(기본) · 중국어 번체/간체 · 일본어. 나라별 언어는 config.js 의 lang ----
+  const box4 = (rows, no, link) => `<div style="border:1px solid #d9d4cc;border-radius:10px;padding:10px 12px;background:#faf8f5;font-size:13px;line-height:1.7;max-height:190px;overflow:auto;text-align:left">
+    ${rows.map(([h, x]) => `<b>${h}</b> ${x}<br>`).join("\n    ")}
+    ${no} <a href="privacy.html" target="_blank" rel="noopener">${link}</a></div>`;
+  const TEXT = {
+    en: {
+      lang: "en", title: "SAMMYO STORE Wholesale", lead: "Send your application and we will review it.<br>You can sign in and order once it is approved.",
+      country: "Country", choose: "Select your country", email: "Email (login ID)", pw: "Password", pw2: "Confirm password", pwNote: "At least 6 characters. Stored encrypted.",
+      biz: "Business information", consent: "Consent to collection and use of personal information", agree: "(Required) I agree to the collection and use of my personal information",
+      go: "Sign up", sending: "Sending…", have: "Already approved?", login: "Sign in", back: "Back to sign in",
+      need: (x) => `Please fill in: ${x}`, badMail: "Please enter a valid email address.", shortPw: "Password must be at least 6 characters.", diffPw: "The passwords do not match.", mustAgree: "Please agree to the collection and use of personal information.",
+      dup: "This email is already registered. Please sign in or contact SAMMYO STORE.", busy: "There are too many applications right now. Please try again in an hour.", fileType: "Please upload an image (JPG · PNG) or a PDF.", fileBig: "The file is too large (8 MB max).", net: "Could not connect to the server. Please check your internet connection.", fail: "Your application could not be sent. Please try again later.",
+      done: (m) => `<b>Your application has been sent.</b><br>Once it is approved, you can sign in with <b>${m}</b> and the password you chose.`,
+      box: box4([["Information collected", "Email (login ID), password (encrypted), country, company name, contact person, phone, business registration No., address, representative (optional), business registration document (optional)"],
+        ["Purpose", "Verifying wholesale customers and approving applications, processing orders and shipping, issuing transaction statements, business communication"],
+        ["Retention", "Until trading ends or you ask us to delete your account. Transaction records are kept for 5 years as required by Korean law"],
+        ["Storage", "Google LLC cloud servers (includes transfer abroad)"]], "You may decline, but you will then be unable to sign up or place orders.", "Full privacy policy (Korean)"),
+    },
+    "zh-Hant": {
+      lang: "zh-Hant", title: "SAMMYO STORE 批發會員", lead: "送出申請後，我們將進行審核。<br>審核通過後即可登入訂購。",
+      country: "國家/地區", choose: "請選擇國家/地區", email: "電子郵件(登入帳號)", pw: "密碼", pw2: "確認密碼", pwNote: "至少 6 個字元，密碼會加密儲存。",
+      biz: "公司資料", consent: "個人資料蒐集與使用同意", agree: "(必填) 我同意上述個人資料蒐集與使用",
+      go: "申請加入", sending: "傳送中…", have: "已通過審核？", login: "登入", back: "返回登入",
+      need: (x) => `請填寫：${x}`, badMail: "請輸入正確的電子郵件。", shortPw: "密碼至少需要 6 個字元。", diffPw: "兩次輸入的密碼不一致。", mustAgree: "請勾選同意個人資料蒐集與使用。",
+      dup: "此電子郵件已註冊。請登入或與 SAMMYO STORE 聯絡。", busy: "目前申請人數較多，請於 1 小時後再試。", fileType: "請上傳圖片(JPG · PNG)或 PDF。", fileBig: "檔案太大(上限 8MB)。", net: "無法連線至伺服器，請檢查網路連線。", fail: "申請未能送出，請稍後再試。",
+      done: (m) => `<b>已送出加入申請。</b><br>審核通過後，即可使用 <b>${m}</b> 與您設定的密碼登入。`,
+      box: box4([["蒐集項目", "電子郵件(登入帳號)、密碼(加密儲存)、國家/地區、公司名稱、聯絡人、聯絡電話、公司登記號碼(統一編號)、地址、負責人(選填)、公司登記證明文件(選填)"],
+        ["蒐集與使用目的", "確認批發客戶身分與審核註冊、受理訂單與出貨、開立交易明細、交易相關聯絡"],
+        ["保存期間", "至終止交易或要求刪除帳號為止。但依韓國法令，交易紀錄須保存 5 年"],
+        ["保存地點", "Google LLC 雲端伺服器(包含跨境傳輸)"]], "您可以不同意，但不同意時將無法註冊及訂購。", "隱私權政策全文(韓文)"),
+    },
+    "zh-Hans": {
+      lang: "zh-Hans", title: "SAMMYO STORE 批发会员", lead: "提交申请后，我们将进行审核。<br>审核通过后即可登录订购。",
+      country: "国家/地区", choose: "请选择国家/地区", email: "电子邮箱(登录账号)", pw: "密码", pw2: "确认密码", pwNote: "至少 6 个字符，密码会加密保存。",
+      biz: "公司信息", consent: "个人信息收集与使用同意", agree: "(必填) 我同意上述个人信息的收集与使用",
+      go: "申请注册", sending: "提交中…", have: "已通过审核？", login: "登录", back: "返回登录",
+      need: (x) => `请填写：${x}`, badMail: "请输入正确的电子邮箱。", shortPw: "密码至少需要 6 个字符。", diffPw: "两次输入的密码不一致。", mustAgree: "请勾选同意个人信息的收集与使用。",
+      dup: "该邮箱已注册。请登录或联系 SAMMYO STORE。", busy: "当前申请人数较多，请 1 小时后再试。", fileType: "请上传图片(JPG · PNG)或 PDF。", fileBig: "文件太大(上限 8MB)。", net: "无法连接服务器，请检查网络连接。", fail: "申请未能提交，请稍后再试。",
+      done: (m) => `<b>已提交注册申请。</b><br>审核通过后，即可使用 <b>${m}</b> 和您设置的密码登录。`,
+      box: box4([["收集项目", "电子邮箱(登录账号)、密码(加密保存)、国家/地区、公司名称、联系人、联系电话、统一社会信用代码、地址、负责人(选填)、营业执照(选填)"],
+        ["收集与使用目的", "确认批发客户身份与审核注册、受理订单与发货、开具交易明细、交易相关联系"],
+        ["保存期限", "至终止交易或要求删除账号为止。但根据韩国法律，交易记录须保存 5 年"],
+        ["保存地点", "Google LLC 云服务器(包含跨境传输)"]], "您可以不同意，但不同意时将无法注册及订购。", "隐私政策全文(韩文)"),
+    },
+    ja: {
+      lang: "ja", title: "SAMMYO STORE 卸売会員", lead: "お申し込み後、内容を確認いたします。<br>承認されるとログインして注文できます。",
+      country: "国・地域", choose: "国・地域を選択してください", email: "メールアドレス(ログインID)", pw: "パスワード", pw2: "パスワード(確認)", pwNote: "6文字以上。暗号化して保存します。",
+      biz: "事業者情報", consent: "個人情報の収集・利用への同意", agree: "(必須) 上記の個人情報の収集・利用に同意します",
+      go: "会員登録を申し込む", sending: "送信中…", have: "承認済みの方は", login: "ログイン", back: "ログイン画面へ",
+      need: (x) => `入力してください：${x}`, badMail: "正しいメールアドレスを入力してください。", shortPw: "パスワードは6文字以上で入力してください。", diffPw: "パスワードが一致しません。", mustAgree: "個人情報の収集・利用に同意してください。",
+      dup: "このメールアドレスは登録済みです。ログインするか、SAMMYO STOREまでお問い合わせください。", busy: "現在お申し込みが集中しています。1時間後にもう一度お試しください。", fileType: "画像(JPG・PNG)またはPDFをアップロードしてください。", fileBig: "ファイルが大きすぎます(8MBまで)。", net: "サーバーに接続できません。インターネット接続を確認してください。", fail: "送信できませんでした。しばらくしてからもう一度お試しください。",
+      done: (m) => `<b>お申し込みを受け付けました。</b><br>承認後、<b>${m}</b> と設定したパスワードでログインできます。`,
+      box: box4([["収集項目", "メールアドレス(ログインID)、パスワード(暗号化)、国・地域、会社名・店舗名、ご担当者名、電話番号、法人番号または登録番号、住所、代表者名(任意)、事業者証明書類(任意)"],
+        ["収集・利用目的", "卸売取引先の確認と登録の承認、注文の受付・配送、取引明細書の発行、取引に関するご連絡"],
+        ["保管期間", "取引終了またはアカウント削除のご依頼まで。ただし、韓国の法令により取引記録は5年間保管します"],
+        ["保管場所", "Google LLC のクラウドサーバー(国外移転を含む)"]], "同意しないこともできますが、その場合は会員登録と注文ができません。", "プライバシーポリシー全文(韓国語)"),
+    },
+  };
+  const textOf = (country) => TEXT[window.ProfileForm.langOf(country)] || TEXT.en;
+  const consentBox = (country) => (window.ProfileForm.abroad(country) ? textOf(country).box : CONSENT_BOX);
 
   // ---- 로그인 정보 (다른 스크립트도 씀: window.Session) ----
   const Session = {
@@ -96,11 +147,11 @@
   function askConsent(then) {
     const PF = window.ProfileForm;
     if (!PF) return;
-    const tw = (Session.account || {}).country === "대만";
-    const d = PF.modal(`<h2>개인정보 수집·이용 동의${tw ? "<br>個人資料蒐集與使用同意" : ""}</h2>
-      <p class="lead">삼묘상점 도매몰을 계속 이용하려면 아래 내용에 동의해 주세요. 한 번만 받아요.${tw ? "<br>請閱讀以下內容並勾選同意，才能繼續使用。" : ""}</p>
+    const far = PF.abroad((Session.account || {}).country), t = textOf((Session.account || {}).country);
+    const d = PF.modal(`<h2>개인정보 수집·이용 동의${far ? `<br>${t.consent}` : ""}</h2>
+      <p class="lead">삼묘상점 도매몰을 계속 이용하려면 아래 내용에 동의해 주세요. 한 번만 받아요.</p>
       ${consentBox((Session.account || {}).country)}
-      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:12px 0 4px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>(필수) 위 개인정보 수집·이용에 동의해요</span></label>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:12px 0 4px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>(필수) 위 개인정보 수집·이용에 동의해요${far ? `<br>${t.agree}` : ""}</span></label>
       <p class="err" role="alert" style="color:#b92f38;min-height:1.2em;margin:4px 0"></p>
       <div class="acts" style="display:flex;gap:8px;justify-content:flex-end;align-items:center"><button type="button" class="ghost" data-no>동의하지 않음 (로그아웃)</button><button type="button" class="go" data-ok>동의하고 계속</button></div>`);
     d.addEventListener("cancel", (e) => e.preventDefault());   // Esc로 닫히지 않게
@@ -247,6 +298,9 @@
   #site-gate .card{width:min(400px,100%);background:#fff;border-radius:24px;padding:30px 26px 24px;text-align:center;
     box-shadow:0 2px 6px rgba(0,27,55,.06),0 18px 40px rgba(0,27,55,.10)}
   #site-gate .card{margin-block:auto}
+  #site-gate .card[lang="ja"]{font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif}
+  #site-gate .card[lang="zh-Hant"]{font-family:"PingFang TC","Microsoft JhengHei",sans-serif}
+  #site-gate .card[lang="zh-Hans"]{font-family:"PingFang SC","Microsoft YaHei",sans-serif}
   #site-gate img{height:84px;margin:-6px auto 8px;display:block}
   #site-gate h1{font-size:20px;margin:0 0 6px;letter-spacing:-.02em}
   #site-gate .lead{margin:0 0 18px;color:#8a919b;font-size:14px;line-height:1.5}
@@ -254,6 +308,7 @@
   #site-gate label{font-size:13px;color:#4e5968;display:grid;gap:4px}
   #site-gate input{width:100%;box-sizing:border-box;height:48px;border-radius:12px;border:0;background:#f2f1ef;padding:0 14px;
     font:inherit;font-size:16px;color:inherit;outline:none}
+  #site-gate input[type=checkbox]{flex:none;height:18px;padding:0}
   #site-gate input:focus{box-shadow:0 0 0 2px #1e4d76}
   #site-gate .go{width:100%;height:52px;margin-top:8px;border:0;border-radius:14px;background:#b92f38;color:#fff;
     font:inherit;font-size:16px;font-weight:700;cursor:pointer}
@@ -276,14 +331,14 @@
   #site-gate .pf .sec{margin:8px 0 0;padding-top:12px;border-top:1px solid #f0efed;font-size:14px;font-weight:700}`;
 
   let box;
-  function frame(inner, wide) {
+  function frame(inner, wide, t) {
     if (!box) {
       const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
       box = document.createElement("div"); box.id = "site-gate";
       document.body.appendChild(box);
     }
     box.scrollTop = 0;
-    box.innerHTML = `<div class="card${wide ? " wide" : ""}"><img src="images/logo.png" alt="삼묘상점"><h1>삼묘상점 거래처 전용</h1>${inner}</div>`;
+    box.innerHTML = `<div class="card${wide ? " wide" : ""}"${t ? ` lang="${t.lang}"` : ""}><img src="images/logo.png" alt="${t ? "SAMMYO STORE" : "삼묘상점"}"><h1>${t ? t.title : "삼묘상점 거래처 전용"}</h1>${inner}</div>`;
     return box;
   }
   function message(msg) { frame(`<p class="lead">${esc(msg)}</p>`); }
@@ -296,8 +351,8 @@
         <button class="go" type="submit">로그인</button>
         <p class="err" role="alert">${esc(msg || "")}</p>
       </form>
-      <p class="swap">처음이신가요? <button type="button" data-to="signup">가입 신청</button></p>
-      <p class="swap" style="margin-top:2px" lang="zh-Hant">台灣客戶 <button type="button" data-to="signup-tw">申請加入 (대만)</button></p>
+      <p class="swap">처음이신가요? <button type="button" data-to="signup">가입 신청 (내국인)</button></p>
+      <p class="swap" style="margin-top:2px" lang="en">New here? <button type="button" data-to="signup-intl">Sign up (International)</button></p>
       <p class="hint center">비밀번호를 잊었다면 삼묘상점에 연락해 주세요.<br>임시 비밀번호를 알려 드려요.</p>
       <p class="hint center"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">개인정보 처리방침</a></p>
       <p class="admin-in"><a href="admin.html">삼묘상점 관리자 로그인</a></p>`);
@@ -306,7 +361,7 @@
     form.elements.loginId.type = "text";
     form.elements.loginId.setAttribute("inputmode", "email");
     b.querySelector("[data-to]").addEventListener("click", () => showSignup());
-    b.querySelector('[data-to="signup-tw"]').addEventListener("click", () => showSignup("대만"));
+    b.querySelector('[data-to="signup-intl"]').addEventListener("click", () => showSignupAbroad());
     form.elements.loginId.focus();
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -317,7 +372,7 @@
         Session.set(s);
         await enter(s);
       } catch (x) {
-        err.textContent = x.message === "bad" ? "상품 데이터를 열지 못했어요. 삼묘상점에 알려 주세요." : x.message;
+        err.textContent = x.message === "bad" ? "상품 데이터를 열지 못했어요. 삼묘상점에 알려 주세요." : /승인 전/.test(x.message) ? `${x.message} · Your application is awaiting approval.` : x.message;
         btn.disabled = false; btn.textContent = "로그인";
       }
     });
@@ -326,59 +381,117 @@
   // 빈 필수 칸의 이름 (별표 빼고)
   const labelOf = (el) => ((el.closest("label")?.querySelector(".lb") || {}).textContent || "필수 정보").replace("*", "").trim();
 
-  // country: 고른 나라. 나라를 바꾸면 그 나라 양식으로 다시 그려요 (메일 주소는 남겨요). 해외 회원은 그 나라에 보이는 상품만 봐요
-  function showSignup(country, keep) {
+  // 국내 가입 (한국 사업자 양식)
+  function showSignup() {
     const PF = window.ProfileForm;
-    country = country || PF.HOME;
-    const far = PF.abroad(country), tw = country === "대만";
-    const T = (ko, zh) => (tw ? `${ko} · ${zh}` : ko);
-    const b = frame(`<p class="lead">${far
-        ? `가입 신청을 보내면 삼묘상점에서 확인 후 승인해 드려요.${tw ? "<br>送出申請後，經 SAMMYO STORE 審核通過即可登入訂購。" : ""}`
-        : "가입 신청을 보내면 삼묘상점에서 확인 후 승인해 드려요.<br>세금계산서 발행을 위해 사업자 정보를 정확히 적어 주세요."}</p>
+    const b = frame(`<p class="lead">가입 신청을 보내면 삼묘상점에서 확인 후 승인해 드려요.<br>세금계산서 발행을 위해 사업자 정보를 정확히 적어 주세요.</p>
       <form autocomplete="on" class="pf" novalidate>
-        ${PF.countrySelect(country)}
-        <label><span class="lb">${T("메일 주소 (로그인 아이디)", "電子郵件(登入帳號)")}<b aria-hidden="true">*</b></span><input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="100"></label>
+        <label><span class="lb">메일 주소 (로그인 아이디)<b aria-hidden="true">*</b></span><input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="100"></label>
         <div class="two">
-          <label><span class="lb">${T("비밀번호", "密碼")}<b aria-hidden="true">*</b></span><input name="password" type="password" autocomplete="new-password" required minlength="6"></label>
-          <label><span class="lb">${T("비밀번호 확인", "確認密碼")}<b aria-hidden="true">*</b></span><input name="password2" type="password" autocomplete="new-password" required minlength="6"></label>
+          <label><span class="lb">비밀번호<b aria-hidden="true">*</b></span><input name="password" type="password" autocomplete="new-password" required minlength="6"></label>
+          <label><span class="lb">비밀번호 확인<b aria-hidden="true">*</b></span><input name="password2" type="password" autocomplete="new-password" required minlength="6"></label>
         </div>
-        <p class="note">6자 이상 · 삼묘상점도 알 수 없게 암호화해 저장해요${tw ? "<br>至少 6 個字元，密碼會加密儲存" : ""}</p>
-        <p class="sec">${T("사업자 정보", "公司資料")}</p>
-        ${PF.fields({ country }, { sameEmail: true })}
-        <p class="sec">${T("개인정보 수집·이용 동의", "個人資料蒐集與使用同意")}</p>
-        ${consentBox(country)}
-        <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:8px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>(필수) 위 개인정보 수집·이용에 동의해요${tw ? "<br>(必填) 我同意上述個人資料蒐集與使用" : ""}</span></label>
-        <button class="go" type="submit">${T("가입 신청", "申請加入")}</button>
+        <p class="note">6자 이상 · 삼묘상점도 알 수 없게 암호화해 저장해요</p>
+        <p class="sec">사업자 정보</p>
+        ${PF.fields({}, { sameEmail: true })}
+        <p class="sec">개인정보 수집·이용 동의</p>
+        ${CONSENT_BOX}
+        <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:8px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>(필수) 위 개인정보 수집·이용에 동의해요</span></label>
+        <button class="go" type="submit">가입 신청</button>
         <p class="err" role="alert"></p>
       </form>
-      <p class="swap">${T("이미 승인을 받았나요?", "已有帳號?")} <button type="button" data-to="login">${T("로그인", "登入")}</button></p>`, true);
+      <p class="swap">이미 승인을 받았나요? <button type="button" data-to="login">로그인</button></p>`, true);
     const form = b.querySelector("form"), btn = b.querySelector(".go"), err = b.querySelector(".err");
     PF.bind(form, { email: () => form.elements.email.value.trim() });
     b.querySelector("[data-to]").addEventListener("click", () => showLogin());
-    if (keep) form.elements.email.value = keep;
-    form.elements.country.addEventListener("change", (e) => showSignup(e.target.value, form.elements.email.value.trim()));
-    if (!keep) form.elements.email.focus({ preventScroll: true });
+    form.elements.email.focus({ preventScroll: true });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       err.textContent = "";
-      const bad = [...form.querySelectorAll("[required]")].find((el) => el.type === "file" ? !el.files.length : !el.value.trim());
-      if (bad) { err.textContent = tw ? `請填寫：${labelOf(bad)}` : `${labelOf(bad)}을(를) 넣어 주세요.`; bad.focus(); return; }
-      if (!form.elements.email.checkValidity()) { err.textContent = T("메일 주소를 바르게 넣어 주세요.", "請輸入正確的電子郵件"); return; }
-      if (form.elements.password.value.length < 6) { err.textContent = T("비밀번호는 6자 이상으로 정해 주세요.", "密碼至少需要 6 個字元"); return; }
-      if (form.elements.password.value !== form.elements.password2.value) { err.textContent = T("비밀번호 두 개가 서로 달라요.", "兩次輸入的密碼不一致"); return; }
-      if (tw && form.elements.bizNo.value.replace(/\D/g, "").length !== 8) { err.textContent = "사업자번호는 숫자 8자리예요 · 統一編號請填寫 8 位數字"; form.elements.bizNo.focus(); return; }
-      if (!form.elements.agree.checked) { err.textContent = T("개인정보 수집·이용에 동의해 주세요.", "請勾選同意個人資料蒐集與使用"); form.elements.agree.focus(); return; }
-      btn.disabled = true; btn.textContent = T("보내는 중…", "傳送中…");
+      const bad = emptyOf(form);
+      if (bad) { err.textContent = `${labelOf(bad)}을(를) 넣어 주세요.`; bad.focus(); return; }
+      if (!form.elements.email.checkValidity()) { err.textContent = "메일 주소를 바르게 넣어 주세요."; return; }
+      if (form.elements.password.value.length < 6) { err.textContent = "비밀번호는 6자 이상으로 정해 주세요."; return; }
+      if (form.elements.password.value !== form.elements.password2.value) { err.textContent = "비밀번호 두 개가 서로 달라요."; return; }
+      if (!form.elements.agree.checked) { err.textContent = "개인정보 수집·이용에 동의해 주세요."; form.elements.agree.focus(); return; }
+      btn.disabled = true; btn.textContent = "보내는 중…";
       try {
         const { profile, cert } = await PF.read(form);
         const email = form.elements.email.value.trim().toLowerCase();
         await call("signup", { email, password: form.elements.password.value, profile, cert, agree: true });
-        const done = frame(`<div class="okbox"><b>가입 신청을 보냈어요.</b><br>삼묘상점에서 승인하면 <b>${esc(email)}</b> 와 정한 비밀번호로 로그인할 수 있어요.${tw ? "<br><br><b>已送出加入申請。</b><br>審核通過後，即可使用上述電子郵件與您設定的密碼登入。" : ""}</div>
-          <p class="swap"><button type="button" data-to="login">${T("로그인 화면으로", "返回登入")}</button></p>`);
+        const done = frame(`<div class="okbox"><b>가입 신청을 보냈어요.</b><br>삼묘상점에서 승인하면 <b>${esc(email)}</b> 와 정한 비밀번호로 로그인할 수 있어요.</div>
+          <p class="swap"><button type="button" data-to="login">로그인 화면으로</button></p>`);
         done.querySelector("[data-to]").addEventListener("click", () => showLogin());
       } catch (x) {
         err.textContent = x.message;
-        btn.disabled = false; btn.textContent = T("가입 신청", "申請加入");
+        btn.disabled = false; btn.textContent = "가입 신청";
+      }
+    });
+  }
+  const emptyOf = (form) => [...form.querySelectorAll("[required]")].find((el) => el.type === "file" ? !el.files.length : !el.value.trim());
+
+  // 해외 가입. 처음에는 영어이고, 고른 나라에 따라 중국어 · 일본어로 바뀌어요 (적은 내용은 남겨요).
+  // 해외 회원은 그 나라에 보이는 상품만 봐요
+  function showSignupAbroad(country, keep) {
+    const PF = window.ProfileForm, t = textOf(country), star = '<b aria-hidden="true">*</b>';
+    const b = frame(`<p class="lead">${t.lead}</p>
+      <form autocomplete="on" class="pf" novalidate>
+        <label><span class="lb">${t.country}${t.lang === "en" ? "" : " (Country)"}${star}</span><select name="country" required>
+          <option value="">${t.choose}</option>${PF.COUNTRIES.slice(1).map((c) =>
+          `<option value="${esc(c.name)}"${c.name === country ? " selected" : ""}>${esc(c.signup || c.label)}</option>`).join("")}</select></label>
+        <label><span class="lb">${t.email}${star}</span><input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="100"></label>
+        <div class="two">
+          <label><span class="lb">${t.pw}${star}</span><input name="password" type="password" autocomplete="new-password" required minlength="6"></label>
+          <label><span class="lb">${t.pw2}${star}</span><input name="password2" type="password" autocomplete="new-password" required minlength="6"></label>
+        </div>
+        <p class="note">${t.pwNote}</p>
+        <p class="sec">${t.biz}</p>
+        ${PF.fields({ country }, { solo: true })}
+        <p class="sec">${t.consent}</p>
+        ${t.box}
+        <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:8px"><input name="agree" type="checkbox" style="width:auto;margin-top:3px"> <span>${t.agree}</span></label>
+        <button class="go" type="submit">${t.go}</button>
+        <p class="err" role="alert"></p>
+      </form>
+      <p class="swap">${t.have} <button type="button" data-to="login">${t.login}</button></p>`, true, t);
+    const form = b.querySelector("form"), btn = b.querySelector(".go"), err = b.querySelector(".err"), f = form.elements;
+    PF.bind(form);
+    b.querySelector("[data-to]").addEventListener("click", () => showLogin());
+    if (keep) {
+      for (const [k, v] of Object.entries(keep.values)) if (f[k]) f[k].value = v;
+      if (keep.files && keep.files.length) { f.cert.files = keep.files; f.cert.dispatchEvent(new Event("change")); }
+    }
+    f.country.focus({ preventScroll: true });
+    f.country.addEventListener("change", () => {
+      const values = {};
+      for (const el of form.querySelectorAll("input:not([type=file]):not([type=checkbox])")) if (el.name) values[el.name] = el.value;
+      showSignupAbroad(f.country.value, { values, files: f.cert.files });
+    });
+    const stop = (msg, el) => { err.textContent = msg; if (el) el.focus(); };
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      const bad = emptyOf(form);
+      if (bad) return stop(t.need(labelOf(bad)), bad);
+      if (!f.email.checkValidity()) return stop(t.badMail, f.email);
+      if (f.password.value.length < 6) return stop(t.shortPw, f.password);
+      if (f.password.value !== f.password2.value) return stop(t.diffPw, f.password2);
+      if (country === "대만" && f.bizNo.value.replace(/\D/g, "").length !== 8) return stop("統一編號請填寫 8 位數字。", f.bizNo);
+      if (!f.agree.checked) return stop(t.mustAgree, f.agree);
+      btn.disabled = true; btn.textContent = t.sending;
+      try {
+        const { profile, cert } = await PF.read(form);
+        const email = f.email.value.trim().toLowerCase();
+        await call("signup", { email, password: f.password.value, profile, cert, agree: true });
+        const done = frame(`<div class="okbox">${t.done(esc(email))}</div>
+          <p class="swap"><button type="button" data-to="login">${t.back}</button></p>`, false, t);
+        done.querySelector("[data-to]").addEventListener("click", () => showLogin());
+      } catch (x) {
+        // 서버와 파일 검사 안내는 한국어라서 고른 언어로 바꿔 보여요
+        const m = x.message || "";
+        stop(/이미 가입된/.test(m) ? t.dup : /신청이 (많|너무)/.test(m) ? t.busy : /8MB/.test(m) ? t.fileBig : /PDF로 올려/.test(m) ? t.fileType
+          : /메일 주소/.test(m) ? t.badMail : /연결하지 못/.test(m) ? t.net : t.fail);
+        btn.disabled = false; btn.textContent = t.go;
       }
     });
   }
