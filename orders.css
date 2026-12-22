@@ -547,7 +547,7 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .iss-att b { color: var(--sub); font-weight: 600; }
 .iss-row button.ghost { height: 34px; font-size: 13px; flex: none; }
 .iss-err { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 13px; }
-@media (max-width: 640px) {
+@media (max-width: 700px) {
   .iss-f { grid-template-columns: 1fr; gap: 4px; }
   .iss-hint, .iss-row { margin-left: 0; }
 }
@@ -580,3 +580,12 @@ body.staff-mode [data-owner-only] { display: none !important; }
 .staff-form button { height: 40px; padding: 0 16px; border-radius: 10px; }
 .staff-empty { color: var(--muted, #6b7280); font-size: 14px; margin: 8px 0; }
 .staff-row button.danger-ghost { background: transparent; color: var(--danger); border: 1px solid #f0c9cc; }
+
+/* 달러 주문서(해외): 소비자가 칸이 없어서 4번째 칸이 사입가예요 */
+.fx-note { margin-top: 4px; color: var(--sub); }
+@media print { .fx-note { display: none; } }
+@media (max-width: 700px) {
+  .doc-table.usd col:nth-child(4) { width: 62px; }
+  .doc-table.usd col.c-q { width: 40px; } .doc-table.usd col.c-a { width: 76px; }
+  .doc-table.usd th:nth-child(4) { font-size: 12px; padding: 9px 4px; }
+}

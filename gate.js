@@ -262,7 +262,7 @@
   // 관리자 미리보기: pricing = { grades: [{ name, rate }], table: { 등급: { SKU: 비율 } } } — 보고 싶은 등급을 골라요
   const GRADE_KEY = "samyo-preview-grade";
   function applyPricing(pr) {
-    window.PRODUCT_RATES = {}; window.PRICE_HIDE = false; window.BASE_RATE = 0; window.PRICE_GRADE = ""; window.BEST_SKUS = []; window.BEST_AUTO = []; window.PRODUCT_LINKS = {};
+    window.PRODUCT_RATES = {}; window.PRICE_HIDE = false; window.PRICE_FX = 0; window.BASE_RATE = 0; window.PRICE_GRADE = ""; window.BEST_SKUS = []; window.BEST_AUTO = []; window.PRODUCT_LINKS = {};
     if (!pr) return;
     window.BEST_SKUS = Array.isArray(pr.best) ? pr.best : [];   // 관리자가 고른 BEST 상품
     window.BEST_AUTO = Array.isArray(pr.bestAuto) ? pr.bestAuto : [];   // 출고량으로 자동으로 고른 BEST (관리자 미리보기만)
@@ -272,12 +272,14 @@
       try { want = sessionStorage.getItem(GRADE_KEY) || ""; } catch {}
       const g = pr.grades.find((x) => x.name === want) || pr.grades[0];
       window.PREVIEW_GRADES = pr.grades;
+      window.PRICE_FX = window.PREVIEW_COUNTRY ? pr.fx || 0 : 0;   // 해외 나라로 미리보기하면 달러로
       window.PRICE_GRADE = g.name; window.BASE_RATE = g.rate;
       window.PRODUCT_RATES = (pr.table && pr.table[g.name]) || {};
     } else {
       window.PRICE_GRADE = pr.grade || ""; window.BASE_RATE = pr.rate > 0 ? pr.rate : 0;
       window.PRICE_HIDE = !!pr.hide;   // 사입가를 숨긴 거래처: 서버가 비율 없이 소비자가(100%)로만 보내요
       window.PRODUCT_RATES = pr.rates || {};
+      window.PRICE_FX = pr.fx || 0;   // 해외 회원: 1달러 = 몇 원 (있으면 달러 사입가만 보여요)
     }
   }
   async function enter(s) {

@@ -112,7 +112,7 @@
           <button type="button" data-act="info">정보</button>
           ${state.grades.length && a.status !== "stopped" ? `<label class="acc-grade">등급 <select data-grade aria-label="${esc(a.company)} 등급">${state.grades.map((g) =>
             `<option value="${esc(g.name)}"${g.name === a.grade ? " selected" : ""}>${esc(g.name)} · ${pct(g.rate)}%</option>`).join("")}</select></label>` : ""}
-          ${a.status !== "stopped" ? `<label class="acc-grade" title="숨김: 이 거래처 화면에서 사입가 · 비율(%)을 빼고 소비자가만 보여요. 발주 금액은 그대로 등급 비율로 계산돼요">사입가 <select data-hide aria-label="${esc(a.company)} 사입가 노출"><option value="">노출</option><option value="1"${a.hidePrice ? " selected" : ""}>숨김</option></select></label>` : ""}
+          ${a.status !== "stopped" && !PF.abroad(a.country) ? `<label class="acc-grade" title="숨김: 이 거래처 화면에서 사입가 · 비율(%)을 빼고 소비자가만 보여요. 발주 금액은 그대로 등급 비율로 계산돼요">사입가 <select data-hide aria-label="${esc(a.company)} 사입가 노출"><option value="">노출</option><option value="1"${a.hidePrice ? " selected" : ""}>숨김</option></select></label>` : ""}
           ${a.status === "pending" ? `<button type="button" class="primary" data-act="approved">승인</button><button type="button" data-act="stopped">거절</button>` : ""}
           ${a.status === "approved" ? `<button type="button" data-act="reset">비밀번호 초기화</button><button type="button" data-act="stopped">이용 정지</button>` : ""}
           ${a.status === "stopped" ? `<button type="button" data-act="approved">다시 승인</button>` : ""}

@@ -5,6 +5,8 @@
   // 사입가 비율: 로그인한 거래처 등급의 비율 (gate.js 가 넣어 줘요). 없으면 config.js 기본값
   const RATE = window.BASE_RATE > 0 ? window.BASE_RATE : (CFG.wholesaleRate > 0 ? CFG.wholesaleRate : 1);
   const GRADE = window.PRICE_GRADE || "";
+  // 해외 회원: 1달러 = FX원. 소비자가 없이 달러 사입가만 보여요 (환산은 order-doc.js 의 view). 국내는 0
+  const FX = window.PRICE_FX > 0 ? window.PRICE_FX : 0;
   const CART_KEY = "samyo-wholesale-cart";
   const FORM_KEY = "samyo-wholesale-form";
   const TITLE = `${CFG.shopName || ""} ${CFG.pageTitle || "사입 주문"}`.trim();
@@ -77,6 +79,8 @@
   // ---- 유틸 ----
   const $ = (s) => document.querySelector(s);
   const won = (n) => n.toLocaleString("ko-KR") + "원";
+  const inCur = (l) => (FX ? window.OrderDoc.view({ fx: FX, groups: [{ lines: [{ qty: 1, ...l }] }] }).groups[0].lines[0] : l);   // 가격을 화면 통화로
+  const cash = (n) => (FX ? window.OrderDoc.usd(n) : won(n));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const MAX_QTY = 9999;
   function toast(msg) {
@@ -129,6 +133,7 @@
       ? `<button type="button" class="rate-edit${RATES[p.sku] ? " custom" : ""}" data-rate title="사입가 비율 바꾸기 (소비자가의 ${pct(p.rate)}%)">${pct(p.rate)}%<span aria-hidden="true">✎</span></button>`
       : `<em title="소비자가의 ${pct(p.rate)}%">${pct(p.rate)}%</em>`;
     if (!p.retail) return `<div class="price ask">가격 문의</div>`;
+    if (FX) return `<dl class="price"><div class="wholesale"><dt>사입가${ADMIN ? ` ${tag}` : ""}</dt><dd>${cash(inCur(p).price)}</dd></div></dl>`;
     if (p.rate >= 1 && !ADMIN) return `<div class="price"><span class="ws">${won(p.price)}</span></div>`;
     return `<dl class="price">
       <div class="retail"><dt>소비자가</dt><dd>${won(p.retail)}</dd></div>
@@ -338,43 +343,47 @@
   }
 
   function renderCart() {
-    const lines = cartLines();
+    const v = FX ? window.OrderDoc.view({ fx: FX, groups: cartGroups(cartLines()), totals: {} }) : null;
+    const lines = v ? v.groups.flatMap((g) => g.lines) : cartLines();
+    const groups = v ? v.groups : cartGroups(lines);
+    const noR = !!FX, cols = 6 - (HIDE ? 1 : 0) - (noR ? 1 : 0);   // 해외: 소비자가 칸 없음
     const totalQty = lines.reduce((a, l) => a + l.qty, 0);
-    const totalAmt = lines.reduce((a, l) => a + l.amount, 0);
+    const totalAmt = v ? v.totals.amount : lines.reduce((a, l) => a + l.amount, 0);
     const hasAsk = lines.some((l) => !l.price);
-    const num = (n) => (n ? n.toLocaleString("ko-KR") : "문의");
+    const num = (n) => (!n ? "문의" : FX ? cash(n) : n.toLocaleString("ko-KR"));
     $("#cartItems").innerHTML = lines.length
       ? `<table class="ct">
-          <colgroup><col><col class="c-r">${HIDE ? "" : `<col class="c-w">`}<col class="c-q"><col class="c-a"><col class="c-x"></colgroup>
-          <thead><tr><th>상품명</th><th>소비자가</th>${HIDE ? "" : "<th>사입가</th>"}<th>수량</th><th>합계</th><th></th></tr></thead>
-          ${cartGroups(lines).map((g) => `
-            <tbody class="gap"><tr><td colspan="${HIDE ? 5 : 6}"></td></tr></tbody>
+          <colgroup><col>${noR ? "" : `<col class="c-r">`}${HIDE ? "" : `<col class="c-w">`}<col class="c-q"><col class="c-a"><col class="c-x"></colgroup>
+          <thead><tr><th>상품명</th>${noR ? "" : "<th>소비자가</th>"}${HIDE ? "" : "<th>사입가</th>"}<th>수량</th><th>합계</th><th></th></tr></thead>
+          ${groups.map((g) => `
+            <tbody class="gap"><tr><td colspan="${cols}"></td></tr></tbody>
             <tbody class="grp">
-            <tr class="cat"><td colspan="${HIDE ? 5 : 6}">${esc(g.category)}</td></tr>
+            <tr class="cat"><td colspan="${cols}">${esc(g.category)}</td></tr>
             ${g.lines.map((l) => {
               const [prefix, title] = splitName(l.name);
               return `<tr class="item ci" data-sku="${l.sku}">
                 <td class="nm"><div class="nm-row">${l.image
                   ? `<img class="ci-thumb" src="${esc(l.image)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ci-thumb noimg'}))">`
                   : `<span class="ci-thumb noimg" aria-hidden="true"></span>`}<span>${prefix ? `<small>${esc(prefix)}</small>` : ""}${esc(title)}</span></div></td>
-                <td class="r">${num(l.retail)}</td>
+                ${noR ? "" : `<td class="r">${num(l.retail)}</td>`}
                 ${HIDE ? "" : `<td class="w">${num(l.price)}</td>`}
                 <td class="q">${l.qty}</td>
                 <td class="a">${l.price ? num(l.amount) : "문의"}</td>
                 <td><button type="button" class="x" aria-label="${esc(l.name)} 삭제">✕</button></td>
               </tr>`;
             }).join("")}
-            <tr class="sub"><td colspan="${HIDE ? 2 : 3}">${esc(g.category)} 소계</td><td class="q">${g.qty}</td><td class="a">${num(g.amount)}</td><td></td></tr>
+            <tr class="sub"><td colspan="${cols - 3}">${esc(g.category)} 소계</td><td class="q">${g.qty}</td><td class="a">${num(g.amount)}</td><td></td></tr>
             </tbody>
           `).join("")}
         </table>
-        <p class="unit">금액 단위: 원 · 수량 단위: 개</p>`
+        <p class="unit">금액 단위: ${FX ? "달러 ($)" : "원"} · 수량 단위: 개</p>`
       : `<p class="empty">주문할 상품의 수량을 입력해 주세요</p>`;
     $("#totalLines").textContent = `${lines.length}종 / ${totalQty}개`;
     $("#retailTotal").textContent = won(lines.reduce((a, l) => a + l.retail * l.qty, 0));
-    $("#totalAmount").textContent = won(totalAmt) + (hasAsk ? " + 문의" : "");
+    if (noR) $("#retailTotal").parentElement.style.display = "none";
+    $("#totalAmount").textContent = cash(totalAmt) + (hasAsk ? " + 문의" : "");
     $("#fabCount").textContent = totalQty;
-    const min = CFG.minOrderAmount || 0;
+    const min = FX ? 0 : CFG.minOrderAmount || 0;   // 최소 주문 금액(원)은 국내 거래처만
     const notice = $("#minNotice");
     notice.hidden = !(min && lines.length && totalAmt < min);
     if (!notice.hidden) notice.textContent = `최소 주문 금액은 ${won(min)}입니다 (${won(min - totalAmt)} 부족)`;
@@ -397,6 +406,7 @@
       title: TITLE,   // 화면 언어와 상관없이 발주서에는 한국어 이름으로 저장해요
       rate: RATE,
       ...(HIDE ? { hidden: true } : {}),
+      ...(FX ? { fx: FX } : {}),
       customer: {
         company: trim(f.company), person: trim(f.person), phone: trim(f.phone),
         address: trim(f.address), date: trim(f.date), memo: trim(f.memo),
@@ -518,7 +528,7 @@
       e.preventDefault();
       if (!cartLines().length) { toast("주문할 상품을 먼저 선택해 주세요"); return; }
       current = buildOrder();
-      if (CFG.minOrderAmount && current.totals.amount < CFG.minOrderAmount) { toast(`최소 주문 금액은 ${won(CFG.minOrderAmount)}입니다`); return; }
+      if (!FX && CFG.minOrderAmount && current.totals.amount < CFG.minOrderAmount) { toast(`최소 주문 금액은 ${won(CFG.minOrderAmount)}입니다`); return; }
       $("#orderText").textContent = window.OrderDoc.text(current);
       showReview(true);
       $("#orderDialog").showModal();
@@ -546,7 +556,7 @@
         try {
           const { mode, order } = await busy(ev.currentTarget, "보내는 중…", () => window.OrderAPI.editOrder(editing.id, current));
           $("#doneTitle").textContent = mode === "edited" ? "발주를 수정했어요" : "수정 요청을 보냈어요";
-          $("#doneText").innerHTML = `발주번호 <b>${esc(order.id)}</b><br>${order.totals.kinds}종 ${order.totals.qty.toLocaleString("ko-KR")}개 · ${won(order.totals.amount)}`
+          $("#doneText").innerHTML = `발주번호 <b>${esc(order.id)}</b><br>${order.totals.kinds}종 ${order.totals.qty.toLocaleString("ko-KR")}개 · ${window.OrderDoc.totalText(order)}`
             + (mode === "edited" ? "" : `<br><small>삼묘상점이 확인하고 반영하면 발주 내역에서 바뀐 주문서를 볼 수 있어요.</small>`);
           $("#doneView").href = `orders.html#${encodeURIComponent(order.id)}`;
           showReview(false);
@@ -560,7 +570,7 @@
         const saved = await busy(ev.currentTarget, "발주하는 중…", () => window.OrderAPI.submitOrder(current));
         current = saved;
         $("#doneTitle").textContent = "발주가 접수됐어요";
-        $("#doneText").innerHTML = `발주번호 <b>${esc(saved.id)}</b><br>${esc(saved.customer.company)} · ${saved.totals.kinds}종 ${saved.totals.qty.toLocaleString("ko-KR")}개 · ${won(saved.totals.amount)}`;
+        $("#doneText").innerHTML = `발주번호 <b>${esc(saved.id)}</b><br>${esc(saved.customer.company)} · ${saved.totals.kinds}종 ${saved.totals.qty.toLocaleString("ko-KR")}개 · ${window.OrderDoc.totalText(saved)}`;
         $("#doneView").href = `orders.html#${encodeURIComponent(saved.id)}`;
         showReview(false);
         state.cart = {}; saveCart(); renderList(); renderCart();
@@ -705,7 +715,7 @@
   if (window.I18N) window.I18N.title(TITLE); else document.title = TITLE;
   $("#shopTitle").textContent = TITLE;
   $("#updatedAt").textContent = window.PRODUCTS_UPDATED_AT || "-";
-  $("#amountLabel").textContent = RATE < 1 ? "총 합계 (사입가)" : "총 합계";
+  $("#amountLabel").textContent = FX || RATE < 1 ? "총 합계 (사입가)" : "총 합계";
   renderChips(); renderList(); renderCart(); bind();
   startEdit();
   if (!editing) restoreDraft();

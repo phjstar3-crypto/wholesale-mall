@@ -88,6 +88,15 @@
     }
   }
 
+  // 하루 합계: 관리자는 원화로 모두 더하고(해외 발주는 원화 사입가), 해외 회원은 달러로
+  function sumText(items) {
+    const krw = (l) => l.reduce((a, o) => a + (o.totals.amount || 0), 0);
+    const us = ADMIN ? [] : items.filter((o) => o.fx > 0);
+    if (!us.length) return won(krw(items));
+    const rest = items.filter((o) => !(o.fx > 0));
+    return D.usd(us.reduce((a, o) => a + D.view(o).totals.amount, 0)) + (rest.length ? ` · ${won(krw(rest))}` : "");
+  }
+
   function render() {
     renderStats();
     const today = D.dateKey(new Date().toISOString());
@@ -102,12 +111,12 @@
       ? [...byDay.values()].map((items) => `
         <section class="day">
           <h3>${D.dateLabel(items[0].createdAt)}${D.dateKey(items[0].createdAt) === today ? ' <em>오늘</em>' : ""}
-            <span>${items.length}건 · ${won(items.reduce((a, o) => a + (o.totals.amount || 0), 0))}</span></h3>
+            <span>${items.length}건 · ${sumText(items)}</span></h3>
           ${items.map((o) => `
             <button type="button" class="row${state.pick ? (state.pick.has(o.id) ? " picked" : "") : state.sel === o.id ? " on" : ""}" data-id="${esc(o.id)}"${state.pick ? ` aria-pressed="${state.pick.has(o.id)}"` : ""}>
               ${state.pick ? `<span class="pick-box" aria-hidden="true"></span>` : `<span class="dot ${rowCls(o)}" aria-hidden="true"></span>`}
               <span class="who"><b>${esc(ADMIN ? o.customer.company : o.id)}</b><small>${D.timeLabel(o.createdAt)}${ADMIN ? ` · ${esc(o.id)}` : ""} · ${o.totals.kinds}종 ${num(o.totals.qty)}개</small></span>
-              <span class="amt"><b>${won(o.totals.amount)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
+              <span class="amt"><b>${D.totalText(o)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
             </button>`).join("")}
         </section>`).join("")
       : `<p class="list-empty">${state.orders.length ? "조건에 맞는 발주가 없어요" : "아직 보낸 발주가 없어요"}</p>`;
@@ -358,7 +367,7 @@
   // ---- 발주 삭제 (관리자) : 취소 요청 · 테스트 발주 ----
   on("#delBtn", "click", () => {
     const o = state.orders.find((x) => x.id === state.sel); if (!o) return;
-    $("#delSummary").textContent = `${o.customer.company} · ${o.id} · ${o.totals.kinds}종 ${num(o.totals.qty)}개 · ${won(o.totals.amount)}`;
+    $("#delSummary").textContent = `${o.customer.company} · ${o.id} · ${o.totals.kinds}종 ${num(o.totals.qty)}개 · ${D.totalText(o)}`;
     $("#delShipWarn").hidden = o.status !== "shipped";
     $("#delDialog").showModal();
   });
