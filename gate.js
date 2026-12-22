@@ -30,13 +30,13 @@
   const TEXT = {
     en: {
       lang: "en", title: "SAMMYO STORE Wholesale", lead: "Send your application and we will review it.<br>You can sign in and order once it is approved.",
-      country: "Country", choose: "Select your country", email: "Email (login ID)", pw: "Password", pw2: "Confirm password", pwNote: "At least 6 characters. Stored encrypted.",
+      country: "Country / Region", choose: "Select your country / region", email: "Email (login ID)", pw: "Password", pw2: "Confirm password", pwNote: "At least 6 characters. Stored encrypted.",
       biz: "Business information", consent: "Consent to collection and use of personal information", agree: "(Required) I agree to the collection and use of my personal information",
       go: "Sign up", sending: "Sending…", have: "Already approved?", login: "Sign in", back: "Back to sign in",
       need: (x) => `Please fill in: ${x}`, badMail: "Please enter a valid email address.", shortPw: "Password must be at least 6 characters.", diffPw: "The passwords do not match.", mustAgree: "Please agree to the collection and use of personal information.",
       dup: "This email is already registered. Please sign in or contact SAMMYO STORE.", busy: "There are too many applications right now. Please try again in an hour.", fileType: "Please upload an image (JPG · PNG) or a PDF.", fileBig: "The file is too large (8 MB max).", net: "Could not connect to the server. Please check your internet connection.", fail: "Your application could not be sent. Please try again later.",
       done: (m) => `<b>Your application has been sent.</b><br>Once it is approved, you can sign in with <b>${m}</b> and the password you chose.`,
-      box: box4([["Information collected", "Email (login ID), password (encrypted), country, company name, contact person, phone, business registration No., address, representative (optional), business registration document (optional)"],
+      box: box4([["Information collected", "Email (login ID), password (encrypted), country/region, company name, contact person, phone, business registration No., address, representative (optional), business registration document (optional)"],
         ["Purpose", "Verifying wholesale customers and approving applications, processing orders and shipping, issuing transaction statements, business communication"],
         ["Retention", "Until trading ends or you ask us to delete your account. Transaction records are kept for 5 years as required by Korean law"],
         ["Storage", "Google LLC cloud servers (includes transfer abroad)"]], "You may decline, but you will then be unable to sign up or place orders.", "Full privacy policy (Korean)"),
@@ -447,8 +447,8 @@
     const PF = window.ProfileForm, t = textOf(country), star = '<b aria-hidden="true">*</b>';
     const b = frame(`<p class="lead">${t.lead}</p>
       <form autocomplete="on" class="pf" novalidate>
-        <label><span class="lb">${t.country}${t.lang === "en" ? "" : " (Country)"}${star}</span><select name="country" required>
-          <option value="">${t.choose}</option>${PF.COUNTRIES.slice(1).map((c) =>
+        <label><span class="lb">${t.country}${t.lang === "en" ? "" : " (Country / Region)"}${star}</span><select name="country" required>
+          <option value="">${t.choose}</option>${PF.COUNTRIES.slice(1).sort((a, b) => (a.signup || a.label).localeCompare(b.signup || b.label, "en")).map((c) =>   // 영문 철자 순서
           `<option value="${esc(c.name)}"${c.name === country ? " selected" : ""}>${esc(c.signup || c.label)}</option>`).join("")}</select></label>
         <label><span class="lb">${t.email}${star}</span><input name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="100"></label>
         <div class="two">
