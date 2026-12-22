@@ -251,6 +251,7 @@ function catalog_(country, admin) {
     const glob = hasWorld && String(r[7] || '').trim() === 'Y';
     const nat = hasWorld ? String(r[8] || '').split(',').map(function (t) { return t.trim(); }).filter(Boolean) : [];
     if (abroad && !glob && nat.indexOf(country) < 0) continue;
+    if (!abroad && !admin && !glob && nat.length && nat.indexOf(HOME) < 0) continue;   // 국가만 고른 상품은 그 나라 전용이라 국내에는 안 보여요
     if (admin && (glob || nat.length)) out.world[sku] = [glob ? 1 : 0, nat.join(', ')];
     out.products.push([String(r[1] || ''), sku, String(r[2] || ''), Number(r[3]) || 0]);
     if (String(r[4] || '').trim()) out.images[sku] = String(r[4]).trim();
