@@ -35,9 +35,9 @@ const HEADERS = ['발주번호', '발주일시', '상태', '업체명', '담당�
 const COL = { id: 1, at: 2, status: 3, company: 4, person: 5, phone: 6, kinds: 7, qty: 8, amount: 9, confirmedAt: 10, json: 11, account: 12, edit: 13 };
 const STATUS_LABEL = { new: '확인 전', confirmed: '확인 완료', shipped: '발송 완료' };
 const ACC_HEADERS = ['아이디 (메일)', '상호', '담당자', '연락처', '상태', '가입일시', '승인일시', '메모', '(비밀번호 확인용 1)', '(비밀번호 확인용 2)', '등급',
-  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의'];
+  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김'];
 const AC = { id: 1, company: 2, person: 3, phone: 4, status: 5, at: 6, approvedAt: 7, memo: 8, salt: 9, hash: 10, grade: 11,
-  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21 };
+  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22 };
 const ACC_LABEL = { pending: '승인 대기', approved: '승인', stopped: '정지' };
 const DRAFT_SHEET = '임시 저장';
 const TRASH_SHEET = '삭제된 발주';
@@ -56,9 +56,9 @@ function doPost(e) {
       case 'login':    return json_(Object.assign({ ok: true }, login_(req.loginId, req.password)));
       case 'me':       { const a = session_(req.token); return json_({ ok: true, account: pub_(a), dataKey: dataKey_(), catalog: catalog_(), pricing: pricing_(a) }); }
       case 'logout':   PropertiesService.getScriptProperties().deleteProperty('tok:' + String(req.token || '')); return json_({ ok: true });
-      case 'order':    return json_({ ok: true, order: saveOrder_(session_(req.token), req.order) });
-      case 'myOrders': { const a = session_(req.token); return json_({ ok: true, orders: listOrders_().filter(function (o) { return o.accountId === a.id; }) }); }
-      case 'editOrder': return json_(Object.assign({ ok: true }, editOrder_(session_(req.token), req.id, req.order)));
+      case 'order':    { const a = session_(req.token); return json_({ ok: true, order: maskOrder_(a, saveOrder_(a, req.order)) }); }
+      case 'myOrders': { const a = session_(req.token); return json_({ ok: true, orders: listOrders_().filter(function (o) { return o.accountId === a.id; }).map(function (o) { return maskOrder_(a, o); }) }); }
+      case 'editOrder': { const a = session_(req.token), r = editOrder_(a, req.id, req.order); if (r && r.order) r.order = maskOrder_(a, r.order); return json_(Object.assign({ ok: true }, r)); }
       case 'saveDraft': return json_({ ok: true, savedAt: saveDraft_(session_(req.token), req.draft) });
       case 'getDraft':  return json_({ ok: true, draft: getDraft_(session_(req.token)) });
       case 'updateProfile':  return json_({ ok: true, account: updateProfile_(session_(req.token), req.profile, req.cert) });
@@ -85,6 +85,7 @@ function doPost(e) {
       case 'createAccount': auth_(req.key); return json_(Object.assign({ ok: true }, createAccount_(req.profile, req.grade, req.cert, req.password)));
       case 'updateAccount': auth_(req.key); return json_({ ok: true, account: adminUpdate_(req.id, req.profile, req.cert) });
       case 'setGrade':      auth_(req.key); return json_({ ok: true, account: setGrade_(req.id, req.grade) });
+      case 'setHidePrice': auth_(req.key); if (STAFF_) throw new Error('사장님만 바꿀 수 있어요'); return json_({ ok: true, account: setHidePrice_(req.id, !!req.on) });
       case 'saveGrades':    auth_(req.key); return json_({ ok: true, grades: saveGrades_(req.grades) });
       case 'setAccount':    auth_(req.key); return json_({ ok: true, account: setAccount_(req.id, req.status) });
       case 'resetPassword': auth_(req.key); return json_({ ok: true, password: resetPassword_(req.id) });
@@ -385,10 +386,37 @@ function gradeOf_(a) {
   const name = a && a.grade;
   return grades_().filter(function (g) { return g.name === name; })[0] || defaultGrade_();
 }
-/** 거래처 화면에 주는 가격 정보 */
-function pricing_(a) {
+/** 실제 사입가 정보 (서버 계산용) */
+function realPricing_(a) {
   const g = gradeOf_(a);
   return { grade: g.name, rate: g.rate, rates: rates_(g.name), best: best_(), links: links_() };
+}
+/** 거래처 화면에 주는 가격 정보. 사입가를 숨긴 거래처에는 비율을 보내지 않고 소비자가(100%)로만 보여요 */
+function pricing_(a) {
+  if (a && a.hidePrice) return { hide: true, grade: '', rate: 1, rates: {}, best: best_(), links: links_() };
+  return realPricing_(a);
+}
+/** 사입가를 숨긴 거래처에게 돌려주는 발주: 사입가 · 비율 · 사입가 합계를 소비자가로 바꿔요 (시트에는 실제 금액 그대로) */
+function maskOrder_(a, o) {
+  if (!o || !a || !a.hidePrice) return o;
+  const m = JSON.parse(JSON.stringify(o));
+  const fix = function (x) {
+    if (!x) return;
+    x.rate = 1; delete x.grade;
+    let all = 0, retail = 0;
+    (x.groups || []).forEach(function (g) {
+      let ga = 0;
+      (g.lines || []).forEach(function (l) {
+        const q = Number(l.qty) || 0;
+        l.rate = 1; l.price = Number(l.retail) || 0; l.amount = l.price * q; ga += l.amount; retail += l.price * q;
+      });
+      g.amount = ga; all += ga;
+    });
+    if (x.totals) { x.totals.amount = all; x.totals.retail = retail; }
+  };
+  fix(m); fix(m.request);
+  m.hidden = true;
+  return m;
 }
 /** 관리자 미리보기: 모든 등급 + 등급별 제품 비율 */
 function adminPricing_() {
@@ -492,6 +520,14 @@ function setLink_(sku, url, name) {
   return links_();
 }
 
+/** 거래처 화면에서 사입가 · 비율을 숨길지 (지점에서 비율을 몰랐으면 하는 업체용) */
+function setHidePrice_(id, on) {
+  const a = findAcc_(id);
+  if (!a) throw new Error('거래처를 찾지 못했어요');
+  accSheet_().getRange(a.row, AC.hidePrice).setValue(on ? '숨김' : '');
+  SpreadsheetApp.flush();
+  return pub_(findAcc_(id), true);
+}
 /** 거래처 등급 바꾸기 */
 function setGrade_(id, grade) {
   const a = findAcc_(id);
@@ -549,7 +585,8 @@ function saveGrades_(list) {
 }
 /** 발주 금액을 서버에서 다시 계산해요: 거래처 등급과 '상품 데이터' 탭의 판매가 기준 (화면에서 바꾼 값은 무시) */
 function reprice_(acc, order) {
-  const p = pricing_(acc);
+  const p = realPricing_(acc);
+  delete order.hidden;   // 화면 표시용 표시는 저장하지 않아요 (관리자는 실제 사입가로 봐요)
   order.rate = p.rate;
   order.grade = p.grade;
   const sh = SpreadsheetApp.getActive().getSheetByName(CATALOG_SHEET);
@@ -650,7 +687,8 @@ function acc_(r) {
   const a = { row: r.row, id: String(v[AC.id - 1]), status: status, createdAt: iso(v[AC.at - 1]), approvedAt: iso(v[AC.approvedAt - 1]),
     salt: String(v[AC.salt - 1]), hash: String(v[AC.hash - 1]), grade: String(v[AC.grade - 1] || '').trim(),
     memo: String(v[AC.memo - 1] || ''), cert: String(v[AC.cert - 1] || '').trim(), mustChange: !!String(v[AC.mustChange - 1] || '').trim(),
-    agreed: !!String(v[AC.agreed - 1] == null ? '' : v[AC.agreed - 1]).trim() };
+    agreed: !!String(v[AC.agreed - 1] == null ? '' : v[AC.agreed - 1]).trim(),
+    hidePrice: !!String(v[AC.hidePrice - 1] == null ? '' : v[AC.hidePrice - 1]).trim() };
   Object.keys(PROFILE).forEach(function (k) { a[k] = String(v[PROFILE[k][0] - 1] == null ? '' : v[PROFILE[k][0] - 1]).trim(); });
   return a;
 }
@@ -665,6 +703,8 @@ function pub_(a, admin) {
   const o = { id: a.id, email: a.id.indexOf('@') > 0 ? a.id : '', status: a.status, createdAt: a.createdAt, approvedAt: a.approvedAt,
     grade: gradeOf_(a).name, hasCert: !!a.cert, mustChange: a.mustChange, missing: missing_(a), agreed: a.agreed };
   Object.keys(PROFILE).forEach(function (k) { o[k] = a[k]; });
+  o.hidePrice = !!a.hidePrice;
+  if (a.hidePrice && !admin) o.grade = '';   // 사입가를 숨긴 거래처에는 등급 이름도 안 보여요
   if (admin) { o.certUrl = a.cert; o.memo = a.memo; }
   return o;
 }
