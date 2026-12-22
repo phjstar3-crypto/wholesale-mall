@@ -90,9 +90,10 @@
   }
 
   // 상품명 "카테고리_디자인" → 카드에는 디자인 이름을 크게, 앞부분은 작게
-  function splitName(name) {
+  // 이름에 "_"가 없으면(영어 상품, 카드지갑 등) 상품 카테고리를 작게 보여 줘요. "맥세이프톡 (모션)" → "맥세이프톡"
+  function splitName(name, cat) {
     const i = name.indexOf("_");
-    return i > 0 ? [name.slice(0, i), name.slice(i + 1).replace(/_/g, " · ")] : ["", name];
+    return i > 0 ? [name.slice(0, i), name.slice(i + 1).replace(/_/g, " · ")] : [String(cat || "").replace(/\s*\([^)]*\)\s*$/, ""), name];
   }
 
   // ---- 카탈로그 ----
@@ -271,7 +272,7 @@
 
   function cardHtml(p) {
     const qty = state.cart[p.sku] || 0;
-    const [prefix, title] = splitName(p.name);
+    const [prefix, title] = splitName(p.name, p.category);
     return `<article class="card${qty ? " in-cart" : ""}${p.isNew ? " is-new" : ""}${bestSet.has(p.sku) ? " is-best" : ""}" data-sku="${p.sku}">
       ${thumbHtml(p)}${p.isNew ? newBadge("card-new") : ""}${bestSet.has(p.sku) && !ADMIN ? bestBadge("card-best") : ""}
       ${ADMIN ? `<button type="button" class="best-toggle${bestSet.has(p.sku) ? " on" : ""}" data-best-sku aria-pressed="${bestSet.has(p.sku)}" title="${autoSet.has(p.sku) ? "자동 BEST (전체 출고량 카테고리 상위) · " : ""}BEST 표시 ${bestSet.has(p.sku) ? "끄기" : "켜기"}">★ BEST${autoSet.has(p.sku) && bestSet.has(p.sku) ? `<small class="auto">자동</small>` : ""}</button>` : ""}
@@ -360,7 +361,7 @@
             <tbody class="grp">
             <tr class="cat"><td colspan="${cols}">${esc(g.category)}</td></tr>
             ${g.lines.map((l) => {
-              const [prefix, title] = splitName(l.name);
+              const [prefix, title] = splitName(l.name, g.category);
               return `<tr class="item ci" data-sku="${l.sku}">
                 <td class="nm"><div class="nm-row">${l.image
                   ? `<img class="ci-thumb" src="${esc(l.image)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ci-thumb noimg'}))">`
