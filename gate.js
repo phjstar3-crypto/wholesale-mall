@@ -211,7 +211,7 @@
     note.className = "preview-note";
     note.textContent = window.PREVIEW_COUNTRY
       ? `관리자 미리보기 · ${window.PREVIEW_COUNTRY} 회원에게 보이는 상품이에요. 상품 시트에서 '글로벌'을 체크했거나 '글로벌 국가'에 ${window.PREVIEW_COUNTRY}을(를) 고른 상품만 나와요.`
-      : "관리자 미리보기예요. 거래처가 보는 화면과 같지만, 발주하기는 할 수 없어요.";
+      : "관리자 미리보기예요. 국내 거래처가 보는 화면과 같지만, 발주하기는 할 수 없어요. 해외 국가 전용 상품은 위에서 국가를 고르면 보여요.";
     document.querySelector(".topbar")?.after(note);
   }
   // ---- 삼묘오피스에서 동기화한 상품 목록 · 사진 (구글 시트 '상품 데이터' 탭) ----
@@ -225,9 +225,13 @@
     let want = "";
     try { want = sessionStorage.getItem(COUNTRY_KEY) || ""; } catch {}
     window.PREVIEW_COUNTRY = "";
-    if (!c || !cs.slice(1).some((x) => x.name === want)) return c;
+    if (!c) return c;
+    const w = c.world || {}, home = (cs[0] || {}).name;
+    if (!cs.slice(1).some((x) => x.name === want)) {   // 국내: 글로벌 없이 해외 국가만 고른 상품은 빼요
+      const own = (sku) => { const x = w[sku]; return !x || !!x[0] || !x[1] || String(x[1]).split(",").some((t) => t.trim() === home); };
+      return { ...c, products: c.products.filter((p) => own(p[1])) };
+    }
     window.PREVIEW_COUNTRY = want;
-    const w = c.world || {};
     const see = (sku) => { const x = w[sku]; return !!x && (!!x[0] || String(x[1]).split(",").some((t) => t.trim() === want)); };
     return { ...c, foreign: true, products: c.products.filter((p) => see(p[1])) };
   }
