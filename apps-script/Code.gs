@@ -259,15 +259,17 @@ function catalog_(country, admin) {
   }
   return out.products.length ? out : none;
 }
-/** 거래처 화면에 주는 상품 · 가격. 해외 회원에게는 예전 상품 데이터 열쇠(모든 상품이 들어 있어요)를 주지 않아요 */
+// 해외 회원은 달러로 보여요: 사입가(원) ÷ USD_RATE, 소수점 1자리 반올림 (계산은 order-doc.js 의 view). 시트에는 원화 그대로 저장해요
+const USD_RATE = 1380;
+/** 거래처 화면에 주는 상품 · 가격. 해외 회원에게는 예전 상품 데이터 열쇠(모든 상품이 들어 있어요)와 소비자가 · 비율을 주지 않아요 */
 function shop_(a) {
-  const pr = pricing_(a);
-  if (!foreign_(a.country)) return { dataKey: dataKey_(), catalog: catalog_(), pricing: pr };
-  const cat = catalog_(a.country), ok = {};
-  cat.products.forEach(function (p) { ok[p[1]] = 1; });
+  if (!foreign_(a.country)) return { dataKey: dataKey_(), catalog: catalog_(), pricing: pricing_(a) };
+  const pr = realPricing_(a), cat = catalog_(a.country), ok = {};
+  cat.products.forEach(function (p) { ok[p[1]] = 1; p[3] = Math.round(p[3] * (pr.rates[p[1]] || pr.rate)); });   // 소비자가 자리에 사입가만
+  pr.grade = ''; pr.rate = 1; pr.rates = {}; pr.fx = USD_RATE;
   const only = function (m) { const o = {}; Object.keys(m || {}).forEach(function (k) { if (ok[k]) o[k] = m[k]; }); return o; };
   pr.best = (pr.best || []).filter(function (s) { return ok[s]; });
-  pr.rates = only(pr.rates); pr.links = only(pr.links);
+  pr.links = only(pr.links);
   return { dataKey: '', catalog: cat, pricing: pr };
 }
 /** 해외 회원: 그 나라에 보이는 상품만 발주할 수 있어요 */
@@ -434,6 +436,17 @@ function pricing_(a) {
 }
 /** 사입가를 숨긴 거래처에게 돌려주는 발주: 사입가 · 비율 · 사입가 합계를 소비자가로 바꿔요 (시트에는 실제 금액 그대로) */
 function maskOrder_(a, o) {
+  if (o && a && foreign_(a.country)) {   // 해외 회원: 소비자가 · 비율 · 등급은 빼고 돌려줘요
+    const w = JSON.parse(JSON.stringify(o));
+    if (!w.fx) w.fx = USD_RATE;
+    [w, w.request].forEach(function (x) {
+      if (!x) return;
+      delete x.rate; delete x.grade;
+      if (x.totals) delete x.totals.retail;
+      (x.groups || []).forEach(function (g) { (g.lines || []).forEach(function (l) { delete l.retail; delete l.rate; }); });
+    });
+    return w;
+  }
   if (!o || !a || !a.hidePrice) return o;
   const m = JSON.parse(JSON.stringify(o));
   const fix = function (x) {
@@ -459,7 +472,7 @@ function adminPricing_() {
   const gs = grades_(), table = {};
   gs.forEach(function (g) { table[g.name] = {}; });
   rateRows_().forEach(function (x) { if (table[x.grade]) table[x.grade][x.sku] = x.rate; });
-  return { grades: gs, table: table, best: best_(), bestAuto: autoBest_(), links: links_() };
+  return { fx: USD_RATE, grades: gs, table: table, best: best_(), bestAuto: autoBest_(), links: links_() };
 }
 
 // ---------- 상품 자세히 보기 링크 ('상품 링크' 탭: SKU | 상품명 | 링크 | 바꾼 시각) ----------
@@ -625,6 +638,7 @@ function reprice_(acc, order) {
   delete order.hidden;   // 화면 표시용 표시는 저장하지 않아요 (관리자는 실제 사입가로 봐요)
   order.rate = p.rate;
   order.grade = p.grade;
+  if (foreign_(acc.country)) order.fx = USD_RATE; else delete order.fx;   // 발주할 때의 환율을 같이 남겨요
   const sh = SpreadsheetApp.getActive().getSheetByName(CATALOG_SHEET);
   const retail = {};
   if (sh && sh.getLastRow() >= 4) sh.getRange(4, 1, sh.getLastRow() - 3, 4).getValues().forEach(function (r) {
@@ -1199,7 +1213,7 @@ function findRow_(id) {
 // 발주 내용(상품 · 주문 정보 · 합계)만 바꾼 새 주문
 function withContent_(o, src, company) {
   return Object.assign({}, o, {
-    groups: src.groups, totals: src.totals, rate: src.rate || o.rate,
+    groups: src.groups, totals: src.totals, rate: src.rate || o.rate, fx: src.fx,
     customer: Object.assign({}, src.customer, { company: company }),
   });
 }
@@ -1240,7 +1254,7 @@ function editOrder_(acc, id, order) {
       return { mode: 'edited', order: writeOrder_(sh, r, o, '수정됨 ' + stamp_(now)) };
     }
     const o = Object.assign({}, cur, {
-      request: { at: now.toISOString(), groups: order.groups, totals: order.totals, rate: order.rate, customer: Object.assign({}, order.customer, { company: acc.company }) },
+      request: { at: now.toISOString(), groups: order.groups, totals: order.totals, rate: order.rate, fx: order.fx, customer: Object.assign({}, order.customer, { company: acc.company }) },
     });
     delete o.requestResult;
     return { mode: 'requested', order: writeOrder_(sh, r, o, '수정 요청 ' + stamp_(now)) };
