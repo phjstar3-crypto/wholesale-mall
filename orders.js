@@ -494,7 +494,7 @@
   on("#print", "click", () => {
     const o = state.orders.find((x) => x.id === state.sel); if (!o) return;
     const old = document.title;
-    document.title = D.fileBase(o); // PDF로 저장할 때 파일 이름
+    document.title = window.I18N ? window.I18N.tr(D.fileBase(o)) : D.fileBase(o); // PDF로 저장할 때 파일 이름
     window.print();
     document.title = old;
   });

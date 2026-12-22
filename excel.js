@@ -75,9 +75,21 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  // 거래처 화면에서 다른 언어를 골랐으면 그 언어로 (i18n.js). 상품명은 그대로예요
+  function local(spec) {
+    const I = window.I18N;
+    if (!I || I.lang === "ko") return spec;
+    const styles = {};
+    for (const [k, st] of Object.entries(spec.styles)) styles[k] = st.numFmt ? { ...st, numFmt: st.numFmt.replace('#,##0"원"', '"₩"#,##0') } : st;
+    return {
+      ...spec, styles, title: I.tr(spec.title), sheetName: I.tr(spec.sheetName),
+      rows: spec.rows.map((r) => ({ ...r, cells: r.cells.map((c) => (typeof c.v === "string" && c.s !== "name" && c.s !== "sku" ? { ...c, v: I.tr(c.v) } : c)) })),
+    };
+  }
+
   /** 주문 하나를 엑셀 파일로 저장 */
   async function saveOrderXlsx(order) {
-    const spec = window.OrderDoc.sheetSpec(order);
+    const spec = local(window.OrderDoc.sheetSpec(order));
     saveBlob(await buildOrderXlsx(spec), `${spec.title}.xlsx`);
   }
 

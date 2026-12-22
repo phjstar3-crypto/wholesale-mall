@@ -518,3 +518,14 @@ dl.price .wholesale dd { margin-left: auto; }
   dl.price .wholesale { gap: 0 4px; }
   dl.price .wholesale dd { margin-left: 0; min-width: 0; }
 }
+
+/* 폰: 주문 목록에서 상품명이 소비자가와 겹치지 않게 칸 너비를 줄이고 작은 사진은 숨겨요 */
+@media (max-width: 480px) {
+  .ct { font-size: 12px; }
+  .ct th, .ct td { padding-left: 3px; padding-right: 3px; }
+  .ct th:first-child, .ct td:first-child { padding-left: 10px; }
+  .ct thead th { font-size: 11px; letter-spacing: -0.02em; }
+  .ct col.c-r { width: 48px; } .ct col.c-w { width: 56px; } .ct col.c-q { width: 32px; }
+  .ct col.c-a { width: 66px; } .ct col.c-x { width: 24px; }
+  .ct .ci-thumb { display: none; }
+}

@@ -56,7 +56,8 @@
   const COUNTRIES = (window.ORDER_CONFIG || {}).countries || [{ name: "대한민국", label: "대한민국 (Korea)" }];
   const HOME = COUNTRIES[0].name;
   const abroad = (c) => !!c && c !== HOME;
-  const langOf = (c) => (COUNTRIES.find((x) => x.name === c) || {}).lang || "en";
+  const langOf = (c) => (COUNTRIES.find((x) => x.name === c) || {}).lang ||
+    (window.I18N && WORDS[window.I18N.lang] ? window.I18N.lang : "en");   // 영어권으로 치는 나라는 화면에서 고른 언어로, 없으면 영어
   /** 나라 고르기 칸 (목록에 없는 나라로 등록된 거래처면 그 나라도 보여요) */
   function countrySelect(cur) {
     style();
@@ -71,9 +72,9 @@
     "zh-Hans": { company: "公司名称", bizNo: "统一社会信用代码", ceo: "负责人", person: "联系人", phone: "联系电话", addr: "地址", cert: "营业执照", opt: "选填", pick: "选择文件", file: "图片(JPG · PNG) 或 PDF", have: "已上传 · 重新上传即可更换" },
     ja: { company: "会社名・店舗名", bizNo: "法人番号または登録番号", ceo: "代表者名", person: "ご担当者名", phone: "電話番号", addr: "住所", cert: "事業者証明書類", opt: "任意", pick: "ファイルを選択", file: "画像(JPG・PNG)またはPDF", have: "登録済み・再アップロードで変更できます" },
   };
-  const wordsOf = (c) => ({ ...WORDS[langOf(c)], ...(c === "대만" ? { bizNo: "統一編號", bizPh: "8位數字" } : {}) });
-  function abroadFields(v, q, solo) {
-    const w = wordsOf(v.country), t = (ko, x) => (solo ? x : `${ko} · ${x}`);
+  const wordsOf = (c, l) => ({ ...(WORDS[l] || WORDS[langOf(c)]), ...(c === "대만" && (!l || l === "zh-Hant") ? { bizNo: "統一編號", bizPh: "8位數字" } : {}) });
+  function abroadFields(v, q, solo, lang) {
+    const w = wordsOf(v.country, lang), t = (ko, x) => (solo ? x : `${ko} · ${x}`);
     return `
       ${input("company", t("상호", w.company), v, { req: q, max: 60, auto: "organization" })}
       <div class="two">
@@ -92,12 +93,12 @@
   }
 
   /** 정보 칸 HTML. v = 지금 값(v.country 가 해외면 해외 양식), req = 필수 표시 · 확인, certNote = 사업자등록증 안내,
-   *  pickCountry = 나라 고르기 칸도 (고르면 bind 가 양식을 바꿔요) */
+   *  solo = 해외 양식을 한 언어로만, lang = 그 언어 (없으면 나라에 맞춰), pickCountry = 나라 고르기 칸도 (고르면 bind 가 양식을 바꿔요) */
   function fields(v = {}, opt = {}) {
     style();
     if (opt.pickCountry) return `${countrySelect(v.country)}<div class="pf-body">${fields(v, { ...opt, pickCountry: false })}</div>`;
     const q = opt.req !== false;
-    if (opt.solo || abroad(v.country)) return abroadFields(v, q, opt.solo);
+    if (opt.solo || abroad(v.country)) return abroadFields(v, q, opt.solo, opt.lang);
     return `
       ${input("company", "상호", v, { req: q, max: 60, auto: "organization" })}
       <div class="two">

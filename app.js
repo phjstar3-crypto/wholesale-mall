@@ -7,6 +7,7 @@
   const GRADE = window.PRICE_GRADE || "";
   const CART_KEY = "samyo-wholesale-cart";
   const FORM_KEY = "samyo-wholesale-form";
+  const TITLE = `${CFG.shopName || ""} ${CFG.pageTitle || "사입 주문"}`.trim();
   const EDIT_KEY = "samyo-edit"; // 발주 내역에서 '수정하기'를 누르면 orders.js 가 넣어 둬요
 
   // ---- 데이터 정리 ----
@@ -297,7 +298,7 @@
           `<section class="group"><h2>${esc(cat)}<span class="muted">${items.length}</span>${newCats.has(cat) ? newBadge("group-new") : ""}</h2><div class="grid">${items.map(cardHtml).join("")}</div></section>`
         ).join("")
       : window.SHOP_FOREIGN && !products.length
-        ? `<p class="muted">지금 주문할 수 있는 상품을 준비하고 있어요.<br><span lang="zh-Hant">商品準備中，請稍後再試。</span></p>`
+        ? `<p class="muted">지금 주문할 수 있는 상품을 준비하고 있어요.</p>`
         : `<p class="muted">조건에 맞는 상품이 없습니다.</p>`;
   }
 
@@ -393,7 +394,7 @@
       id: "",
       createdAt: new Date().toISOString(),
       status: "new",
-      title: document.title,
+      title: TITLE,   // 화면 언어와 상관없이 발주서에는 한국어 이름으로 저장해요
       rate: RATE,
       ...(HIDE ? { hidden: true } : {}),
       customer: {
@@ -701,8 +702,8 @@
   }
 
   // ---- 시작 ----
-  document.title = `${CFG.shopName || ""} ${CFG.pageTitle || "사입 주문"}`.trim();
-  $("#shopTitle").textContent = document.title;
+  if (window.I18N) window.I18N.title(TITLE); else document.title = TITLE;
+  $("#shopTitle").textContent = TITLE;
   $("#updatedAt").textContent = window.PRODUCTS_UPDATED_AT || "-";
   $("#amountLabel").textContent = RATE < 1 ? "총 합계 (사입가)" : "총 합계";
   renderChips(); renderList(); renderCart(); bind();

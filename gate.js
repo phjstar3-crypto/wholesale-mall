@@ -82,7 +82,10 @@
     },
   };
   const textOf = (country) => TEXT[window.ProfileForm.langOf(country)] || TEXT.en;
-  const consentBox = (country) => (window.ProfileForm.abroad(country) ? textOf(country).box : CONSENT_BOX);
+  // 화면 언어 (i18n.js). 한국어면 ""
+  const I = window.I18N;
+  const nowLang = () => (I && I.lang !== "ko" ? I.lang : "");
+  const consentBox = (country) => (window.ProfileForm.abroad(country) ? (TEXT[nowLang()] || textOf(country)).box : CONSENT_BOX);
 
   // ---- 로그인 정보 (다른 스크립트도 씀: window.Session) ----
   const Session = {
@@ -137,6 +140,7 @@
     wrap.querySelector(".acct-me").addEventListener("click", () => openProfile(false));
     wrap.querySelector(".acct-out").addEventListener("click", () => Session.logout());
     nav.prepend(wrap);
+    if (I) I.mount(nav);
     // 개인정보 동의 전(이 기능 전에 가입한 거래처)이면 먼저 동의를 받고,
     // 임시 비밀번호이거나 사업자 정보가 비어 있으면 바로 내 정보를 열어요
     const next = () => { if (needs(Session.account || acc)) openProfile(true); };
@@ -147,7 +151,7 @@
   function askConsent(then) {
     const PF = window.ProfileForm;
     if (!PF) return;
-    const far = PF.abroad((Session.account || {}).country), t = textOf((Session.account || {}).country);
+    const far = !nowLang() && PF.abroad((Session.account || {}).country), t = textOf((Session.account || {}).country);
     const d = PF.modal(`<h2>개인정보 수집·이용 동의${far ? `<br>${t.consent}` : ""}</h2>
       <p class="lead">삼묘상점 도매몰을 계속 이용하려면 아래 내용에 동의해 주세요. 한 번만 받아요.</p>
       ${consentBox((Session.account || {}).country)}
@@ -201,6 +205,7 @@
         wrap.prepend(lab);
       }
       nav.replaceChildren(wrap);
+      if (I) I.mount(nav);
     }
     const note = document.createElement("div");
     note.className = "preview-note";
@@ -286,6 +291,11 @@
     }
     document.getElementById("site-gate")?.remove();
     document.documentElement.classList.remove("locked");
+    // 가입한 나라의 말로 (직접 고른 언어가 있으면 그 언어). 관리자 미리보기는 고른 나라의 말로
+    if (I) {
+      if (Session.preview) I.use(`preview:${window.PREVIEW_COUNTRY || ""}`, window.PREVIEW_COUNTRY || "");
+      else if (s.account) I.use(s.account.id, s.account.country);
+    }
     if (Session.preview) previewBar(); else accountChip(s.account);
     loadNext();
   }
@@ -344,7 +354,8 @@
   function message(msg) { frame(`<p class="lead">${esc(msg)}</p>`); }
 
   function showLogin(msg) {
-    const b = frame(`<p class="lead">가입 승인을 받은 메일 주소로 로그인해 주세요.</p>
+    if (I) I.use("login", "");
+    const b = frame(`${I ? I.rowHtml() : ""}<p class="lead">가입 승인을 받은 메일 주소로 로그인해 주세요.</p>
       <form autocomplete="on">
         <label>메일 주소<input name="loginId" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
         <label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
@@ -372,7 +383,7 @@
         Session.set(s);
         await enter(s);
       } catch (x) {
-        err.textContent = x.message === "bad" ? "상품 데이터를 열지 못했어요. 삼묘상점에 알려 주세요." : /승인 전/.test(x.message) ? `${x.message} · Your application is awaiting approval.` : x.message;
+        err.textContent = x.message === "bad" ? "상품 데이터를 열지 못했어요. 삼묘상점에 알려 주세요." : /승인 전/.test(x.message) && !nowLang() ? `${x.message} · Your application is awaiting approval.` : x.message;
         btn.disabled = false; btn.textContent = "로그인";
       }
     });
@@ -508,7 +519,7 @@
       ${a.mustChange ? `<p class="warn"><b>임시 비밀번호로 로그인했어요.</b> 아래에서 새 비밀번호로 바꿔 주세요.</p>` : ""}
       ${a.missing && a.missing.length ? `<p class="warn">발주하려면 <b>${esc(a.missing.join(", "))}</b>을(를) 채워 주세요.</p>` : ""}
       <form class="pf" novalidate>
-        ${PF.fields(a, {})}
+        ${PF.fields(a, nowLang() ? { solo: PF.abroad(a.country), lang: nowLang() } : {})}
         <p class="sec">비밀번호 바꾸기${a.mustChange ? "" : ` <small style="font-weight:400;color:#9aa1aa">(바꿀 때만 적어 주세요)</small>`}</p>
         <label>지금 비밀번호${a.mustChange ? " (받은 임시 비밀번호)" : ""}<input name="current" type="password" autocomplete="current-password"></label>
         <div class="two">
