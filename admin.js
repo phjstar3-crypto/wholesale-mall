@@ -156,6 +156,7 @@
     for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
     $("#ordersView").hidden = tab !== "orders";
     $("#accountsView").hidden = tab !== "accounts";
+    $("#chatView").hidden = tab !== "chat";   // 채팅은 chat.js 가 그려요
     if (tab === "accounts") load();
   }
   $(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); });

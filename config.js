@@ -11,6 +11,9 @@ window.ORDER_CONFIG = {
   // 화면에는 판매가와 사입가가 함께 보이고, 주문 합계는 사입가로 계산합니다.
   wholesaleRate: 0.5,
 
+  // 거래처가 메일로 문의할 주소 (모든 한국 제품 보기 · 채팅창에 보여요)
+  contactEmail: "contact@sammyostore.com",
+
   // 최소 주문 금액 (0이면 제한 없음)
   minOrderAmount: 0,
 

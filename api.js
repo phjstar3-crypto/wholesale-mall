@@ -50,6 +50,21 @@
     /** 임시 저장한 내용 (없으면 null) */
     async getDraft() { return (await partner("getDraft", {})).draft; },
 
+    // ---- 모든 한국 제품 보기 · 채팅 문의 ----
+    /** 한국에서 파는 모든 상품 (가격 없음). 관리자 미리보기에서는 고른 나라 기준 */
+    async koreaList(country) {
+      const pre = window.Session && window.Session.preview;
+      return (pre ? await call("koreaList", { key: sessionStorage.getItem("samyo-admin-key") || "", country }) : await partner("koreaList", {})).korea;
+    },
+    /** 내 채팅방 → { v, msgs, mine, other } 또는 바뀐 게 없으면 { same: true }. read = 여기까지 읽었어요 */
+    async chat(v, read) { return partner("chat", { v, read }); },
+    async chatSend({ text, img }) { return partner("chatSend", { text, img }); },
+    async chatImage(id) { return (await partner("chatImage", { id })).data; },
+    async chatRooms(v, key) { return call("chatRooms", { v, key }); },
+    async chatOpen(id, v, read, key) { return call("chatOpen", { id, v, read, key }); },
+    async chatReply(id, { text, img }, key) { return call("chatReply", { id, text, img, key }); },
+    async chatPhoto(id, key) { return (await call("chatPhoto", { id, key })).data; },
+
     // ---- 관리자 ----
     /** 상품 사진(드라이브 파일 ID) 목록 { SKU: id } */
     async catalogImages(key) { const r = await call("adminData", { key }); return (r.catalog && r.catalog.images) || {}; },
