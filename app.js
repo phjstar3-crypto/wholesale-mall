@@ -48,7 +48,8 @@
       catOrder.get(a.category) - catOrder.get(b.category) ||
       (b.isNew - a.isNew) ||
       newDate(b).localeCompare(newDate(a)) ||
-      a.name.localeCompare(b.name, "ko", { numeric: true }));
+      // 해외 화면은 영문 이름이라 이름순으로 하면 시리즈가 흩어져요. 받은 순서(한글 이름순)를 그대로 써서 국내 화면과 같게 해요
+      (window.SHOP_FOREIGN ? 0 : a.name.localeCompare(b.name, "ko", { numeric: true })));
   }
   const bySku = new Map(products.map((p) => [p.sku, p]));
   const categories = [...new Set(products.map((p) => p.category))];
