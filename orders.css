@@ -648,3 +648,12 @@ body.staff-mode [data-owner-only] { display: none !important; }
   #invDoc .inv-bank dl { grid-template-columns: 1fr; }
   #invDoc .inv-table { min-width: 440px; }
 }
+
+/* 거래처 관리: 정보 동의 여부 · 최근 접속 */
+.acc-seen { flex: 1 1 260px; display: grid; gap: 3px; justify-content: end; font-size: 12.5px; line-height: 1.45; }
+.acc-seen > span { display: flex; gap: 8px; }
+.acc-seen i { font-style: normal; color: #8a919b; flex: none; width: 52px; }
+.acc-seen b { font-weight: 600; white-space: nowrap; }
+.acc-seen .ok { color: #11804c; }
+.acc-seen .no { color: #9aa1aa; }
+@media (max-width: 760px) { .acc-seen { flex-basis: 100%; justify-content: start; } }

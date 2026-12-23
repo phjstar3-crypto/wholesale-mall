@@ -10,6 +10,17 @@
   // grades: 저장된 등급, draft: 고치는 중인 등급 [{ name, rate(%), isDefault, from }]
   const state = { list: [], grades: [], draft: [], dirty: false, filter: "pending", tab: "orders" };
   const pct = (r) => Math.round(r * 1000) / 10;
+  // 오늘 · 어제 · 12월 20일 + 시각 (올해가 아니면 연도까지)
+  const near = (iso) => {
+    const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const gap = Math.round((day(now) - day(d)) / 86400000), t = d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+    return `${gap === 0 ? "오늘" : gap === 1 ? "어제" : `${d.getFullYear() === now.getFullYear() ? "" : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일`} ${t}`;
+  };
+  // 거래처가 들어왔는지: 정보 동의 여부 · 최근 접속
+  const seenHtml = (a) => `<span class="acc-seen">
+      <span><i>정보 동의</i>${a.agreed ? `<b class="ok"${a.agreedAt ? ` title="${esc(when(a.agreedAt))}"` : ""}>완료${a.agreedAt ? ` · ${near(a.agreedAt)}` : ""}</b>` : `<b class="no">아직 안 함</b>`}</span>
+      <span><i>최근 접속</i>${a.lastAt ? `<b class="ok" title="${esc(when(a.lastAt))}">${near(a.lastAt)}</b>` : `<b class="no" title="2026년 12월 23일부터 기록해요">기록 없음</b>`}</span>
+    </span>`;
   const when = (iso) => (iso ? new Date(iso).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" }) : "-");
 
   function onKeyError(err) {
@@ -114,7 +125,7 @@
             `<option value="${esc(g.name)}"${g.name === a.grade ? " selected" : ""}>${esc(g.name)} · ${pct(g.rate)}%</option>`).join("")}</select></label>` : ""}
           ${a.status !== "stopped" && !PF.abroad(a.country) ? `<label class="acc-grade" title="숨김: 이 거래처 화면에서 사입가 · 비율(%)을 빼고 소비자가만 보여요. 발주 금액은 그대로 등급 비율로 계산돼요">사입가 <select data-hide aria-label="${esc(a.company)} 사입가 노출"><option value="">노출</option><option value="1"${a.hidePrice ? " selected" : ""}>숨김</option></select></label>` : ""}
           ${a.status === "pending" ? `<button type="button" class="primary" data-act="approved">승인</button><button type="button" data-act="stopped">거절</button>` : ""}
-          ${a.status === "approved" ? `<button type="button" data-act="reset">비밀번호 초기화</button><button type="button" data-act="stopped">이용 정지</button>` : ""}
+          ${a.status === "approved" ? `<button type="button" data-act="reset">비밀번호 초기화</button>${seenHtml(a)}<button type="button" data-act="stopped">이용 정지</button>` : ""}
           ${a.status === "stopped" ? `<button type="button" data-act="approved">다시 승인</button>` : ""}
         </div>
       </div>`).join("")
