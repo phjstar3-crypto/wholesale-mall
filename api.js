@@ -92,6 +92,8 @@
     async setRate(sku, rate, key, grade) { return (await call("setRate", { sku, rate, key, grade })).rates; },
     /** BEST 표시 켜기 · 끄기 → BEST SKU 목록 */
     async setBest(sku, on, key) { return (await call("setBest", { sku, on: !!on, key })).best; },
+    /** 최소 주문 수량 (여러 상품 한 번에, moq = "" 이면 정하지 않음) → { SKU: 최소 수량 } */
+    async setMoq(skus, moq, key) { return (await call("setMoq", { skus, moq, key })).moq; },
     async setLink(sku, url, name, key) { return (await call("setLink", { sku, url: url || "", name: name || "", key })).links; },
     /** { accounts, grades } */
     /** 거래명세서 메일 보내기 → { sentAt, to } */

@@ -65,9 +65,22 @@
   const KEEP = !!(window.Session && window.Session.auto && !window.Session.preview);
   const cartBox = () => (KEEP && !new URLSearchParams(location.search).get("edit") ? [localStorage, "samyo-auto-cart"] : [sessionStorage, CART_KEY]);
 
+  // 상품별 최소 주문 수량 ('최소 수량' 탭). 정하지 않은 상품은 1개부터. 서버(Code.gs checkMoq_)에서도 확인해요
+  let MOQ = window.PRODUCT_MOQ || {};
+  let keepQty = {};   // 이미 넣은 발주를 고치는 중이면, 그 발주에 있던 수량까지는 그대로 둘 수 있어요
+  const moqOf = (sku) => (MOQ[sku] >= 1 ? Math.floor(MOQ[sku]) : 1);
+  const minOf = (sku) => (keepQty[sku] > 0 ? Math.min(keepQty[sku], moqOf(sku)) : moqOf(sku));
+  // 담아 둔 수량이 최소 수량보다 적으면 최소 수량으로 맞춰요 → 맞춘 상품 수
+  function raise(cart) {
+    let n = 0;
+    for (const sku of Object.keys(cart)) if (cart[sku] < minOf(sku)) { cart[sku] = minOf(sku); n++; }
+    return n;
+  }
+  const raisedMsg = (n) => `최소 수량보다 적게 담긴 상품 ${n}종은 최소 수량으로 맞췄어요`;
+
   // ---- 상태 ----
   // cats: 고른 카테고리들 (비어 있으면 '전체'). 여러 개 고를 수 있고, 다시 누르면 빠져요
-  const state = { q: "", cats: new Set(), best: true, cart: loadCart() };
+  const state = { q: "", cats: new Set(), best: true, noMoq: false, cart: loadCart() };
 
   function loadCart() {
     try {
@@ -108,6 +121,7 @@
     const q = state.q.trim().toLowerCase();
     return products.filter((p) =>
       (!state.cats.size || state.cats.has(p.category)) &&
+      (!state.noMoq || !MOQ[p.sku]) &&
       (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q))
     );
   }
@@ -119,9 +133,12 @@
     // '전체'는 따로 두고 나머지만 옆으로 밀리게 (폰에서 '전체'가 늘 보이도록)
     const sc = $("#categories .chips-scroll"), left = sc ? sc.scrollLeft : 0;
     // BEST 버튼: 고른 상품이 있을 때만 (관리자 미리보기에는 늘 보여요)
+    // 사장님: 최소 수량을 아직 안 정한 상품만 모아 보기 (새 상품을 빠뜨리지 않게)
+    const unset = OWNER ? products.filter((p) => !MOQ[p.sku]).length : 0;
+    const moqChip = unset ? `<button type="button" class="chip chip-moq" data-nomoq aria-pressed="${state.noMoq}">최소 수량 미정<span class="n">${unset}</span></button>` : "";
     const bestChip = BEST.length || ADMIN
       ? `<button type="button" class="chip chip-best" data-best aria-pressed="${state.best}">BEST<span class="n">${BEST.length}</span></button>` : "";
-    $("#categories").innerHTML = chip("전체", !state.cats.size) + bestChip +
+    $("#categories").innerHTML = chip("전체", !state.cats.size) + bestChip + moqChip +
       `<div class="chips-scroll">${categories.map((c) => chip(c, state.cats.has(c))).join("")}</div>`;
     $("#categories .chips-scroll").scrollLeft = left;
   }
@@ -136,6 +153,7 @@
   const pct = (r) => Math.round(r * 100);
   const ADMIN = !!(window.Session && window.Session.preview);   // 관리자 미리보기에서만 % 를 바꿀 수 있어요
   const CAN_BEST = ADMIN && !!window.Session.canBest;           // ★ BEST 켜고 끄기: 사장님 + 사장님이 허용한 직원
+  const OWNER = ADMIN && !!window.Session.owner;                // 최소 수량 고치기: 사장님만
   const HIDE = !!window.PRICE_HIDE && !ADMIN;   // 사입가를 숨긴 거래처: 사입가 · 비율 없이 소비자가만 보여요
   function priceHtml(p) {
     const tag = ADMIN
@@ -148,6 +166,74 @@
       <div class="retail"><dt>소비자가</dt><dd>${won(p.retail)}</dd></div>
       <div class="wholesale"><dt>사입가 ${tag}</dt><dd>${won(p.price)}</dd></div>
     </dl>`;
+  }
+
+  // ---- 최소 주문 수량 ----
+  function moqHtml(p) {
+    const n = MOQ[p.sku] ? moqOf(p.sku) : 0;
+    if (OWNER) return `<button type="button" class="moq moq-edit${n ? "" : " none"}" data-moq title="최소 주문 수량 바꾸기">${n ? `최소 ${n}개` : "최소 미정"}<span aria-hidden="true">✎</span></button>`;
+    return n > 1 ? `<div class="moq">최소 ${n}개</div>` : "";
+  }
+  function moqDialog() {
+    let d = $("#moqDialog");
+    if (d) return d;
+    d = document.createElement("dialog");
+    d.id = "moqDialog"; d.className = "rate-dialog";
+    d.innerHTML = `<form method="dialog" class="rate-card">
+      <h2>최소 주문 수량</h2>
+      <p class="rate-name"></p>
+      <p class="rate-hint">거래처는 이 수량 이상으로만 주문할 수 있어요. 모든 등급 · 모든 나라 거래처에 똑같이 적용돼요.</p>
+      <div class="rate-presets" role="group" aria-label="자주 쓰는 수량">
+        ${[1, 3, 5, 10].map((n) => `<button type="button" data-p="${n}">${n}개</button>`).join("")}
+      </div>
+      <label class="rate-input">최소 <input type="number" inputmode="numeric" min="1" max="${MAX_QTY}" step="1" /> 개</label>
+      <label class="moq-all"><input type="checkbox" /> <span></span></label>
+      <p class="rate-err warn" hidden></p>
+      <div class="actions">
+        <span class="sp"></span>
+        <button type="button" class="rate-cancel">취소</button>
+        <button type="button" class="rate-ok primary">저장</button>
+      </div>
+    </form>`;
+    document.body.appendChild(d);
+    return d;
+  }
+  function editMoq(sku) {
+    const p = bySku.get(sku); if (!p) return;
+    const same = products.filter((x) => x.category === p.category);
+    const d = moqDialog(), inp = d.querySelector(".rate-input input"), all = d.querySelector(".moq-all input"), err = d.querySelector(".rate-err");
+    d.querySelector(".rate-name").textContent = p.name;
+    d.querySelector(".moq-all").hidden = same.length < 2;
+    d.querySelector(".moq-all span").textContent = `'${p.category}' 카테고리 ${same.length}종 모두 같은 수량으로`;
+    inp.value = MOQ[sku] ? moqOf(sku) : ""; all.checked = false; err.hidden = true;
+    const sync = () => d.querySelectorAll(".rate-presets button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === inp.value)));
+    sync();
+    inp.oninput = sync;
+    d.querySelector(".rate-presets").onclick = (e) => { const b = e.target.closest("[data-p]"); if (b) { inp.value = b.dataset.p; sync(); } };
+    d.querySelector(".rate-cancel").onclick = () => d.close();
+    const fail = (m) => { err.textContent = m; err.hidden = false; };
+    d.querySelector(".rate-ok").onclick = async (e) => {
+      const n = Number(inp.value), btn = e.currentTarget;
+      if (!inp.value || !Number.isInteger(n) || n < 1 || n > MAX_QTY) { fail(`1~${MAX_QTY} 사이 숫자로 넣어 주세요`); return; }
+      let key = "";
+      try { key = sessionStorage.getItem("samyo-admin-key") || ""; } catch {}
+      if (!key) { fail("관리자 로그인이 풀렸어요. 관리자 화면에서 다시 로그인해 주세요."); return; }
+      const skus = all.checked ? same.map((x) => x.sku) : [sku];
+      await busy(btn, "저장 중…", async () => {
+        try {
+          MOQ = (await window.OrderAPI.setMoq(skus, n, key)) || {};
+          window.PRODUCT_MOQ = MOQ;
+          raise(state.cart); saveCart();
+          if (!products.some((x) => !MOQ[x.sku])) state.noMoq = false;
+          renderChips(); renderList(); renderCart();
+          d.close();
+          toast(skus.length > 1 ? `${skus.length}종의 최소 수량을 ${n}개로 바꿨어요` : `최소 수량을 ${n}개로 바꿨어요`);
+        } catch (x) { fail(/알 수 없는 요청/.test(x.message) ? "Apps Script를 새 버전으로 배포해야 써요" : x.message); }
+      });
+    };
+    d.querySelector("form").onsubmit = (e) => { e.preventDefault(); d.querySelector(".rate-ok").click(); };
+    d.showModal();
+    inp.select();
   }
 
   // ---- 관리자: 제품별 사입가 비율 바꾸기 ----
@@ -288,10 +374,11 @@
         ${prefix ? `<div class="prefix">${esc(prefix)}</div>` : ""}
         <div class="name">${esc(title)}</div>
         ${priceHtml(p)}
+        ${moqHtml(p)}
       </div>
       <div class="qty">
         <button type="button" data-d="-1" aria-label="빼기" ${qty ? "" : "disabled"}>−</button>
-        <input type="number" inputmode="numeric" min="0" value="${qty || ""}" placeholder="0" aria-label="${esc(p.name)} 수량" />
+        <input type="number" inputmode="numeric" min="0" value="${qty || ""}" placeholder="0"${minOf(p.sku) > 1 ? ` title="최소 ${minOf(p.sku)}개"` : ""} aria-label="${esc(p.name)} 수량" />
         <button type="button" data-d="1" aria-label="더하기">+</button>
       </div>
     </article>`;
@@ -321,9 +408,15 @@
   }
 
   // ---- 장바구니 ----
-  function setQty(sku, qty) {
+  function setQty(sku, qty, step) {
     if (!bySku.has(sku)) return;
     qty = Math.min(MAX_QTY, Math.max(0, Math.floor(Number(qty) || 0)));
+    // 최소 수량보다 적으면: − 를 누른 거면 빼고, 그 밖에는(+ · 직접 입력) 최소 수량으로 맞춰요
+    const min = minOf(sku);
+    if (qty && qty < min) {
+      if (step < 0) qty = 0;
+      else { if (step !== 1 || !state.cart[sku]) toast(`이 상품은 ${min}개부터 주문할 수 있어요`); qty = min; }
+    }
     if (qty) state.cart[sku] = qty; else delete state.cart[sku];
     saveCart();
     updateCard(sku);
@@ -458,6 +551,7 @@
     $("#search").addEventListener("input", (e) => { state.q = e.target.value; renderList(); });
     $("#categories").addEventListener("click", (e) => {
       const b = e.target.closest(".chip"); if (!b) return;
+      if (b.hasAttribute("data-nomoq")) { state.noMoq = !state.noMoq; renderChips(); renderList(); scrollListTop(); return; }
       if (b.hasAttribute("data-best")) { state.best = !state.best; renderChips(); renderList(); scrollListTop(); return; }
       const c = b.dataset.cat;
       if (c === "전체") state.cats.clear();
@@ -482,6 +576,8 @@
     list.addEventListener("click", (e) => {
       const rb = ADMIN && e.target.closest("[data-rate]");
       if (rb) { editRate(rb.closest(".card").dataset.sku); return; }
+      const mq = OWNER && e.target.closest("[data-moq]");
+      if (mq) { editMoq(mq.closest(".card").dataset.sku); return; }
       const bt = e.target.closest("[data-best-sku]");
       if (bt) { toggleBest(bt.closest(".card").dataset.sku, bt); return; }
       const zoom = e.target.closest("[data-zoom]");
@@ -492,7 +588,7 @@
       }
       const b = e.target.closest("button[data-d]"); if (!b) return;
       const sku = b.closest(".card").dataset.sku;
-      setQty(sku, (state.cart[sku] || 0) + Number(b.dataset.d));
+      setQty(sku, (state.cart[sku] || 0) + Number(b.dataset.d), Number(b.dataset.d));
     });
     list.addEventListener("change", (e) => {
       if (e.target.matches(".qty input")) setQty(e.target.closest(".card").dataset.sku, e.target.value);
@@ -650,6 +746,11 @@
       return;
     }
     editing = e;
+    if (!e.kept) {   // 이 발주에 원래 있던 수량 (최소 수량이 생기기 전 발주도 고칠 수 있게)
+      e.kept = {};
+      for (const g of e.groups || []) for (const l of g.lines || []) e.kept[l.sku] = (e.kept[l.sku] || 0) + (Number(l.qty) || 0);
+    }
+    keepQty = e.kept;
     const form = $("#orderForm");
     if (!e.loaded) {
       // 처음 들어왔을 때만 그 발주의 상품·정보를 담아요 (새로고침하면 고르던 그대로)
@@ -677,11 +778,11 @@
     renderList(); renderCart();
   }
   function endEdit() {
-    editing = null;
+    editing = null; keepQty = {};
     try { sessionStorage.removeItem(EDIT_KEY); } catch {}
     history.replaceState(null, "", location.pathname);
     // 자동 로그인이면 고치기 전에 담아 둔 상품으로 돌아가요
-    state.cart = KEEP ? loadCart() : {}; saveCart(); renderList(); renderCart();
+    state.cart = KEEP ? loadCart() : {}; raise(state.cart); saveCart(); renderList(); renderCart();
     $("#editBar").hidden = true;
     $("#saveDraft").hidden = false;
     $("#draftNote").hidden = false;
@@ -718,7 +819,9 @@
       const form = $("#orderForm");
       fillForm(d.form || {}, true);
       if (!Object.keys(cart).length) return;
+      const up = raise(cart);
       state.cart = cart; saveCart(); renderList(); renderCart();
+      if (up) setTimeout(() => toast(raisedMsg(up)), 2000);
       toast(`임시 저장한 상품 ${Object.keys(cart).length}종을 불러왔어요${gone ? ` (판매가 끝난 ${gone}종은 빠졌어요)` : ""}`);
     } catch {}
   }
@@ -730,5 +833,9 @@
   $("#amountLabel").textContent = FX || RATE < 1 ? "총 합계 (사입가)" : "총 합계";
   renderChips(); renderList(); renderCart(); bind();
   startEdit();
-  if (!editing) restoreDraft();
+  if (!editing) {
+    const up = raise(state.cart);
+    if (up) { saveCart(); renderList(); renderCart(); toast(raisedMsg(up)); }
+    restoreDraft();
+  }
 })();

@@ -281,8 +281,9 @@
   // 관리자 미리보기: pricing = { grades: [{ name, rate }], table: { 등급: { SKU: 비율 } } } — 보고 싶은 등급을 골라요
   const GRADE_KEY = "samyo-preview-grade";
   function applyPricing(pr) {
-    window.PRODUCT_RATES = {}; window.PRICE_HIDE = false; window.PRICE_FX = 0; window.BASE_RATE = 0; window.PRICE_GRADE = ""; window.BEST_SKUS = []; window.BEST_AUTO = []; window.PRODUCT_LINKS = {};
+    window.PRODUCT_RATES = {}; window.PRICE_HIDE = false; window.PRICE_FX = 0; window.BASE_RATE = 0; window.PRICE_GRADE = ""; window.BEST_SKUS = []; window.BEST_AUTO = []; window.PRODUCT_LINKS = {}; window.PRODUCT_MOQ = {};
     if (!pr) return;
+    window.PRODUCT_MOQ = pr.moq && typeof pr.moq === "object" ? pr.moq : {};   // 상품별 최소 주문 수량
     window.BEST_SKUS = Array.isArray(pr.best) ? pr.best : [];   // 관리자가 고른 BEST 상품
     window.BEST_AUTO = Array.isArray(pr.bestAuto) ? pr.bestAuto : [];   // 출고량으로 자동으로 고른 BEST (관리자 미리보기만)
     window.PRODUCT_LINKS = pr.links && typeof pr.links === "object" ? pr.links : {};   // 상품 자세히 보기 (스마트스토어)
@@ -629,6 +630,7 @@
       try {
         const r = await call("adminData", { key });
         Session.preview = true;
+        Session.owner = key.indexOf("staff:") !== 0;   // 최소 수량 고치기: 사장님만
         Session.canBest = key.indexOf("staff:") !== 0 || !!(r.staff && r.staff.best);   // BEST 고르기: 사장님 + 허용받은 직원
         await enter({ dataKey: r.dataKey, account: null, catalog: previewCountry(r.catalog || null), pricing: r.pricing || null });
         return true;

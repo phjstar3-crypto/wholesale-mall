@@ -193,6 +193,17 @@ dl.price .wholesale dd { font-size: 16px; font-weight: 700; color: var(--text); 
 .rate-card .actions button.primary:not(.link) { background: var(--navy); border-color: transparent; color: #fff; }
 .rate-card .actions .link { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; color: var(--sub); text-decoration: underline; cursor: pointer; }
 .card .qty { margin: 6px 12px 12px; }
+/* 최소 주문 수량 */
+.moq { justify-self: start; align-self: flex-start; width: fit-content; margin-top: 6px; padding: 2px 8px; border-radius: 6px; background: #eef4fa; color: #1e4d76; font-size: 11.5px; font-weight: 700; line-height: 1.5; }
+button.moq-edit { border: 1px dashed #9dbad4; font-family: inherit; cursor: pointer; height: auto; flex: none; }
+button.moq-edit span { margin-left: 3px; font-size: 9px; opacity: .7; }
+button.moq-edit:hover { background: #1e4d76; color: #fff; }
+button.moq-edit.none { background: #fff4e0; border-color: #e5b25a; color: #8a5200; }
+.moq-all { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.moq-all[hidden] { display: none; }
+.moq-all input { width: 16px; height: 16px; margin: 0; flex: none; }
+.chip.chip-moq { color: #8a5200; }
+.chip.chip-moq[aria-pressed="true"] { background: #b86e00; color: #fff; }
 
 /* 수량 조절 */
 .qty { display: flex; align-items: center; height: 36px; border-radius: 10px; overflow: hidden; background: var(--fill); }
@@ -467,6 +478,7 @@ pre {
   dl.price .wholesale dt .rate-edit { font-size: 10px; margin: 0 4px 0 0; }
   dl.price > div { justify-content: flex-start; }
   dl.price .wholesale dd { font-size: 12px; }
+  .moq { margin-top: 3px; padding: 1px 5px; font-size: 9.5px; border-radius: 5px; }
   .card .qty { margin: 3px 4px 5px; height: 26px; border-radius: 7px; }
   .qty button { width: 22px; font-size: 15px; }
   .qty input { font-size: 12px; padding: 0; }
