@@ -38,9 +38,10 @@ const HEADERS = ['발주번호', '발주일시', '상태', '업체명', '담당�
 const COL = { id: 1, at: 2, status: 3, company: 4, person: 5, phone: 6, kinds: 7, qty: 8, amount: 9, confirmedAt: 10, json: 11, account: 12, edit: 13 };
 const STATUS_LABEL = { new: '확인 전', confirmed: '확인 완료', shipped: '발송 완료' };
 const ACC_HEADERS = ['아이디 (메일)', '상호', '담당자', '연락처', '상태', '가입일시', '승인일시', '메모', '(비밀번호 확인용 1)', '(비밀번호 확인용 2)', '등급',
-  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가'];
+  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가', '최근 접속'];
 const AC = { id: 1, company: 2, person: 3, phone: 4, status: 5, at: 6, approvedAt: 7, memo: 8, salt: 9, hash: 10, grade: 11,
-  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23 };
+  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23, lastAt: 24 };
+const SEEN_GAP = 5 * 60000;   // 최근 접속은 5분에 한 번만 적어요
 // 가입할 수 있는 나라 (상품 시트 '글로벌 국가' 목록과 같은 이름). 비어 있으면 대한민국이에요.
 // 가입 화면에 보이는 나라는 config.js 의 countries 에서 정해요
 const HOME = '대한민국';
@@ -61,9 +62,9 @@ function doPost(e) {
     switch (req.action) {
       case 'signup':   return json_({ ok: true, account: signup_(req) });
       case 'login':    return json_(Object.assign({ ok: true }, login_(req.loginId, req.password)));
-      case 'me':       { const a = session_(req.token); return json_(Object.assign({ ok: true, account: pub_(a) }, shop_(a))); }
+      case 'me':       { const a = seen_(session_(req.token)); return json_(Object.assign({ ok: true, account: pub_(a) }, shop_(a))); }
       case 'logout':   PropertiesService.getScriptProperties().deleteProperty('tok:' + String(req.token || '')); return json_({ ok: true });
-      case 'order':    { const a = session_(req.token); return json_({ ok: true, order: maskOrder_(a, saveOrder_(a, req.order)) }); }
+      case 'order':    { const a = seen_(session_(req.token)); return json_({ ok: true, order: maskOrder_(a, saveOrder_(a, req.order)) }); }
       case 'myOrders': { const a = session_(req.token); return json_({ ok: true, orders: listOrders_().filter(function (o) { return o.accountId === a.id; }).map(function (o) { return maskOrder_(a, o); }) }); }
       case 'editOrder': { const a = session_(req.token), r = editOrder_(a, req.id, req.order); if (r && r.order) r.order = maskOrder_(a, r.order); return json_(Object.assign({ ok: true }, r)); }
       case 'saveDraft': return json_({ ok: true, savedAt: saveDraft_(session_(req.token), req.draft) });
@@ -946,8 +947,17 @@ function accSheet_() {
     sh.getRange(1, 1, 1, ACC_HEADERS.length).setValues([ACC_HEADERS])
       .setFontWeight('bold').setBackground('#1E4D76').setFontColor('#FFFFFF');
     if (sh.getMaxRows() > 1) sh.getRange(2, AC.agreed, sh.getMaxRows() - 1, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+    if (sh.getMaxRows() > 1) sh.getRange(2, AC.lastAt, sh.getMaxRows() - 1, 1).setNumberFormat('yyyy-mm-dd hh:mm');
   }
   return sh;
+}
+/** 거래처가 들어온 시각 남기기 (로그인 · 도매몰 열기 · 발주). 기록이 안 돼도 이용에는 지장이 없게 해요 */
+function seen_(a) {
+  try {
+    if (a.lastAt && Date.now() - new Date(a.lastAt).getTime() < SEEN_GAP) return a;
+    accSheet_().getRange(a.row, AC.lastAt).setValue(new Date());
+  } catch (e) {}
+  return a;
 }
 
 function accRows_() {
@@ -983,6 +993,7 @@ function acc_(r) {
     salt: String(v[AC.salt - 1]), hash: String(v[AC.hash - 1]), grade: String(v[AC.grade - 1] || '').trim(),
     memo: String(v[AC.memo - 1] || ''), cert: String(v[AC.cert - 1] || '').trim(), mustChange: !!String(v[AC.mustChange - 1] || '').trim(),
     agreed: !!String(v[AC.agreed - 1] == null ? '' : v[AC.agreed - 1]).trim(),
+    agreedAt: iso(v[AC.agreed - 1]), lastAt: iso(v[AC.lastAt - 1]),
     hidePrice: !!String(v[AC.hidePrice - 1] == null ? '' : v[AC.hidePrice - 1]).trim(),
     country: String(v[AC.country - 1] == null ? '' : v[AC.country - 1]).trim() || HOME };
   Object.keys(PROFILE).forEach(function (k) { a[k] = String(v[PROFILE[k][0] - 1] == null ? '' : v[PROFILE[k][0] - 1]).trim(); });
@@ -1002,7 +1013,7 @@ function pub_(a, admin) {
   o.hidePrice = !!a.hidePrice;
   o.country = a.country;
   if (a.hidePrice && !admin) o.grade = '';   // 사입가를 숨긴 거래처에는 등급 이름도 안 보여요
-  if (admin) { o.certUrl = a.cert; o.memo = a.memo; }
+  if (admin) { o.certUrl = a.cert; o.memo = a.memo; o.agreedAt = a.agreedAt; o.lastAt = a.lastAt; }
   return o;
 }
 function findAcc_(id) {
@@ -1130,6 +1141,7 @@ function login_(loginId, pw) {
   cache.remove(fk);
   if (a.status === 'pending') throw new Error('아직 가입 승인 전이에요. 삼묘상점에서 승인하면 로그인할 수 있어요' + (a.country === '대만' ? ' · 帳號審核中，核准後即可登入' : ''));
   if (a.status === 'stopped') throw new Error('이용이 멈춘 계정이에요. 삼묘상점에 문의해 주세요');
+  seen_(a);
   const props = PropertiesService.getScriptProperties();
   cleanTokens_(props);
   const token = Utilities.getUuid() + Utilities.getUuid().replace(/-/g, '');
