@@ -69,7 +69,7 @@ function doPost(e) {
       case 'saveDraft': return json_({ ok: true, savedAt: saveDraft_(session_(req.token), req.draft) });
       case 'getDraft':  return json_({ ok: true, draft: getDraft_(session_(req.token)) });
       case 'updateProfile':  return json_({ ok: true, account: updateProfile_(session_(req.token), req.profile, req.cert) });
-      case 'changePassword': return json_({ ok: true, account: changePassword_(session_(req.token), req.current, req.password) });
+      case 'changePassword': return json_({ ok: true, account: changePassword_(session_(req.token), req.current, req.password, req.token) });
       case 'agree':          return json_({ ok: true, account: agree_(session_(req.token)) });
       case 'koreaList': { if (req.key) { auth_(req.key); return json_({ ok: true, korea: korea_(req.country) }); } const a = session_(req.token); return json_({ ok: true, korea: korea_(a.country) }); }
       case 'chat':      { const a = session_(req.token); return json_(Object.assign({ ok: true }, chatRoom_(a.id, req, false))); }
@@ -1170,8 +1170,17 @@ function updateProfile_(acc, profile, cert) {
   } finally { lock.releaseLock(); }
   return pub_(findAcc_(acc.id));
 }
+/** 이 거래처의 로그인을 모두 끊어요 (keep: 지금 쓰는 기기의 토큰은 남겨요) */
+function dropTokens_(id, keep) {
+  const props = PropertiesService.getScriptProperties(), all = props.getProperties();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('tok:') !== 0 || k === 'tok:' + keep) return;
+    try { if (JSON.parse(all[k]).id === id) props.deleteProperty(k); } catch (e) {}
+  });
+}
+
 /** 거래처: 비밀번호 바꾸기 (지금 비밀번호 확인) */
-function changePassword_(acc, current, next) {
+function changePassword_(acc, current, next, token) {
   if (hash_(acc.salt, String(current || '')) !== acc.hash) throw new Error('지금 비밀번호가 맞지 않아요');
   next = String(next || '');
   checkPw_(next);
@@ -1181,6 +1190,7 @@ function changePassword_(acc, current, next) {
   sh.getRange(acc.row, AC.salt, 1, 2).setValues([[salt, hash_(salt, next)]]);
   sh.getRange(acc.row, AC.mustChange).setValue('');
   SpreadsheetApp.flush();
+  dropTokens_(acc.id, token);   // 자동 로그인으로 남아 있던 다른 기기는 로그아웃
   return pub_(findAcc_(acc.id));
 }
 /** 개인정보 수집·이용 동의 (이미 가입한 거래처는 다음 로그인 때 한 번 동의해요) — 동의한 시각을 남겨요 */
@@ -1251,6 +1261,7 @@ function resetPassword_(id) {
   const sh = accSheet_();
   sh.getRange(a.row, AC.salt, 1, 2).setValues([[salt, hash_(salt, pw)]]);
   sh.getRange(a.row, AC.mustChange).setValue('임시 비밀번호');
+  dropTokens_(a.id);   // 자동 로그인으로 남아 있던 기기는 모두 로그아웃
   return pw;
 }
 
