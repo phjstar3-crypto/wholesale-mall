@@ -629,6 +629,7 @@
       try {
         const r = await call("adminData", { key });
         Session.preview = true;
+        Session.canBest = key.indexOf("staff:") !== 0 || !!(r.staff && r.staff.best);   // BEST 고르기: 사장님 + 허용받은 직원
         await enter({ dataKey: r.dataKey, account: null, catalog: previewCountry(r.catalog || null), pricing: r.pricing || null });
         return true;
       } catch { Session.preview = false; return false; }

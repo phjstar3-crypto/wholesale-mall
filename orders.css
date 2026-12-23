@@ -575,6 +575,8 @@ body.staff-mode [data-owner-only] { display: none !important; }
 .staff-row .sw { flex: 1; min-width: 200px; }
 .staff-row .sw small { display: block; color: var(--muted, #6b7280); font-size: 12px; margin-top: 2px; }
 .staff-row button { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
+.staff-perm { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 10px; background: #fff8e1; color: #5c4300; font-size: 13px; font-weight: 600; cursor: pointer; }
+.staff-perm input { width: 16px; height: 16px; margin: 0; accent-color: #e0a100; }
 .staff-form { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .staff-form input { flex: 1; min-width: 160px; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line, #e7e5e1); font: inherit; font-size: 14px; }
 .staff-form button { height: 40px; padding: 0 16px; border-radius: 10px; }

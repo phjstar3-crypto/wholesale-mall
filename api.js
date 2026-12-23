@@ -78,6 +78,8 @@
     /** → { staff(목록), password(임시) } */
     async staffAdd(id, name, key) { const r = await call("staffAdd", { id, name, key }); return { staff: r.staff, password: r.password }; },
     async staffReset(id, key) { return (await call("staffReset", { id, key })).password; },
+    /** 직원에게 허용할 일 켜기 · 끄기 (perm = "best") → 직원 목록 */
+    async staffPerm(id, perm, on, key) { return (await call("staffPerm", { id, perm, on: !!on, key })).staff; },
     async staffRemove(id, key) { return (await call("staffRemove", { id, key })).staff; },
     async adminOrders(key) { return (await call("adminOrders", { key })).orders; },
     /** status = "new" | "confirmed" | "shipped" */

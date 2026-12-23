@@ -135,6 +135,7 @@
   // 빨간 % = 소비자가의 몇 % 로 사입하는지 (예: 60% → 소비자가 10,000원이면 사입가 6,000원)
   const pct = (r) => Math.round(r * 100);
   const ADMIN = !!(window.Session && window.Session.preview);   // 관리자 미리보기에서만 % 를 바꿀 수 있어요
+  const CAN_BEST = ADMIN && !!window.Session.canBest;           // ★ BEST 켜고 끄기: 사장님 + 사장님이 허용한 직원
   const HIDE = !!window.PRICE_HIDE && !ADMIN;   // 사입가를 숨긴 거래처: 사입가 · 비율 없이 소비자가만 보여요
   function priceHtml(p) {
     const tag = ADMIN
@@ -281,8 +282,8 @@
     const qty = state.cart[p.sku] || 0;
     const [prefix, title] = splitName(p.name, p.category);
     return `<article class="card${qty ? " in-cart" : ""}${p.isNew ? " is-new" : ""}${bestSet.has(p.sku) ? " is-best" : ""}" data-sku="${p.sku}">
-      ${thumbHtml(p)}${p.isNew ? newBadge("card-new") : ""}${bestSet.has(p.sku) && !ADMIN ? bestBadge("card-best") : ""}
-      ${ADMIN ? `<button type="button" class="best-toggle${bestSet.has(p.sku) ? " on" : ""}" data-best-sku aria-pressed="${bestSet.has(p.sku)}" title="${autoSet.has(p.sku) ? "자동 BEST (전체 출고량 카테고리 상위) · " : ""}BEST 표시 ${bestSet.has(p.sku) ? "끄기" : "켜기"}">★ BEST${autoSet.has(p.sku) && bestSet.has(p.sku) ? `<small class="auto">자동</small>` : ""}</button>` : ""}
+      ${thumbHtml(p)}${p.isNew ? newBadge("card-new") : ""}${bestSet.has(p.sku) && !CAN_BEST ? bestBadge("card-best") : ""}
+      ${CAN_BEST ? `<button type="button" class="best-toggle${bestSet.has(p.sku) ? " on" : ""}" data-best-sku aria-pressed="${bestSet.has(p.sku)}" title="${autoSet.has(p.sku) ? "자동 BEST (전체 출고량 카테고리 상위) · " : ""}BEST 표시 ${bestSet.has(p.sku) ? "끄기" : "켜기"}">★ BEST${autoSet.has(p.sku) && bestSet.has(p.sku) ? `<small class="auto">자동</small>` : ""}</button>` : ""}
       <div class="body">
         ${prefix ? `<div class="prefix">${esc(prefix)}</div>` : ""}
         <div class="name">${esc(title)}</div>
