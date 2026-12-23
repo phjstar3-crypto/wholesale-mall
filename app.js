@@ -92,7 +92,8 @@
   // 상품명 "카테고리_디자인" → 카드에는 디자인 이름을 크게, 앞부분은 작게
   // 이름에 "_"가 없으면(영어 상품, 카드지갑 등) 상품 카테고리를 작게 보여 줘요. "맥세이프톡 (모션)" → "맥세이프톡"
   function splitName(name, cat) {
-    const i = name.indexOf("_");
+    const i = name.indexOf("_"), en = name.indexOf(" – ");   // 영문 이름은 "Spinning Keychain – Tomato Cat" 모양이에요
+    if (i < 0 && en > 0) return [name.slice(0, en), name.slice(en + 3)];
     return i > 0 ? [name.slice(0, i), name.slice(i + 1).replace(/_/g, " · ")] : [String(cat || "").replace(/\s*\([^)]*\)\s*$/, ""), name];
   }
 

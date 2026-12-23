@@ -233,11 +233,13 @@
     }
     window.PREVIEW_COUNTRY = want;
     const see = (sku) => { const x = w[sku]; return !!x && (!!x[0] || String(x[1]).split(",").some((t) => t.trim() === want)); };
-    return { ...c, foreign: true, products: c.products.filter((p) => see(p[1])) };
+    const en = c.en || {};   // 해외 회원에게는 영문 상품명 (비어 있으면 원래 이름)
+    return { ...c, foreign: true, products: c.products.filter((p) => see(p[1])).map((p) => (en[p[1]] ? [en[p[1]], ...p.slice(1)] : p)) };
   }
   const driveImg = (id) => `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w600`;
   function applyCatalog(c) {
     window.SHOP_FOREIGN = !!c.foreign;
+    document.documentElement.classList.toggle("abroad", !!c.foreign);
     window.PRODUCTS_RAW = c.products;
     window.PRODUCTS_UPDATED_AT = c.updatedAt || "";
     window.DISCONTINUED_SKUS = Array.isArray(c.hide) ? c.hide : (window.DISCONTINUED_SKUS || []);
