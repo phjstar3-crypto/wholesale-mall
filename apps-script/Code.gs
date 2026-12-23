@@ -21,6 +21,7 @@
  *  - setRate        : 등급별 제품 사입가 비율
  *  - setBest        : 상품 BEST 표시 켜기 / 끄기 (사장님 + 'BEST 선택'을 허용한 직원)
  *  - staffPerm      : 직원마다 'BEST 선택' 허용 켜기 / 끄기 (사장님만)
+ *  - setMoq         : 상품별 최소 주문 수량('최소 수량' 탭) 바꾸기 (사장님만). 발주 · 수정 때 서버에서도 확인해요
  *  - setLink        : 상품 자세히 보기 링크(스마트스토어) 넣기 / 고치기 / 지우기
  *  - setGrade / saveGrades : 거래처 등급 바꾸기 / 등급 목록('사입가 등급' 탭) 저장
  *  - sendStatement  : 거래명세서 발행 — PDF를 첨부해 메일 보내기 ('명세서 발송' 탭에 기록)
@@ -55,7 +56,7 @@ const TZ = 'Asia/Seoul';
 
 // ---------- 입구 ----------
 function doPost(e) {
-  GRADES_ = null; NAMES_ = null;
+  GRADES_ = null; NAMES_ = null; MOQ_ = null;
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: '잘못된 요청이에요' }); }
   ACTION_ = String((req && req.action) || ''); STAFF_ = null;
@@ -98,6 +99,7 @@ function doPost(e) {
       case 'deleteOrder':   auth_(req.key); deleteOrder_(req.id); return json_({ ok: true });
       case 'setRate':       auth_(req.key); return json_({ ok: true, rates: setRate_(req.sku, req.rate, req.grade) });
       case 'setBest':       auth_(req.key); return json_({ ok: true, best: setBest_(req.sku, req.on) });
+      case 'setMoq':        auth_(req.key); return json_({ ok: true, moq: setMoq_(req.skus, req.moq) });
       case 'setLink':       auth_(req.key); return json_({ ok: true, links: setLink_(req.sku, req.url, req.name) });
       case 'accounts':      auth_(req.key); return json_({ ok: true, accounts: accRows_().map(function (r) { return pub_(acc_(r), !STAFF_); }), grades: STAFF_ ? [] : grades_() });   // 직원: 사업자등록증·메모는 빼고
       case 'createAccount': auth_(req.key); return json_(Object.assign({ ok: true }, createAccount_(req.profile, req.grade, req.cert, req.password)));
@@ -307,6 +309,7 @@ function shop_(a) {
   const only = function (m) { const o = {}; Object.keys(m || {}).forEach(function (k) { if (ok[k]) o[k] = m[k]; }); return o; };
   pr.best = (pr.best || []).filter(function (s) { return ok[s]; });
   pr.links = only(pr.links);
+  pr.moq = only(pr.moq);
   return { dataKey: '', catalog: cat, pricing: pr };
 }
 /** SKU → [원래 상품명, 영문 상품명]. 발주는 늘 원래 이름으로 저장하고, 해외 회원에게 돌려줄 때만 영문으로 바꿔요 */
@@ -519,6 +522,75 @@ function setRate_(sku, rate, grade) {
   return rates_(g.name);
 }
 
+// ---------- 최소 주문 수량 ('최소 수량' 탭: SKU | 상품명 | 카테고리 | 최소 수량 | 바꾼 시각) ----------
+// 상품마다 이 수량 이상으로만 발주할 수 있어요. 시트에서 바로 고쳐도 되고, 관리자 미리보기의 상품 카드에서 고쳐도 돼요.
+// 비어 있거나 탭에 없는 상품은 1개부터 살 수 있어요.
+const MOQ_SHEET = '최소 수량', MOQ_MAX = 9999;
+let MOQ_ = null;   // 요청 한 번 안에서만 기억해요
+function moqSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(MOQ_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(MOQ_SHEET);
+    sh.getRange(1, 1, 1, 5).setValues([['SKU', '상품명', '카테고리', '최소 수량', '바꾼 시각']]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+/** { SKU: 최소 수량 } — 숫자로 적힌 것만 */
+function moq_() {
+  if (MOQ_) return MOQ_;
+  const out = {}, sh = SpreadsheetApp.getActive().getSheetByName(MOQ_SHEET);
+  if (sh && sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+    const sku = String(r[0] || '').trim(), n = Math.floor(Number(r[3]));
+    if (sku && n >= 1 && n <= MOQ_MAX) out[sku] = n;
+  });
+  return (MOQ_ = out);
+}
+/** 사장님: 여러 상품의 최소 수량을 한 번에 바꾸기. n 을 비우면 '정하지 않음'(1개부터) */
+function setMoq_(skus, n) {
+  const seen = {};
+  const list = (Array.isArray(skus) ? skus : []).map(function (s) { return clean_(s, 60); }).filter(function (s) { if (!s || seen[s]) return false; seen[s] = 1; return true; });
+  if (!list.length || list.length > 2000) throw new Error('상품을 골라 주세요');
+  const v = n === '' || n == null ? '' : Number(n);
+  if (v !== '' && !(v >= 1 && v <= MOQ_MAX && Math.floor(v) === v)) throw new Error('최소 수량은 1~' + MOQ_MAX + ' 사이 숫자로 넣어 주세요');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cat = {}, cs = SpreadsheetApp.getActive().getSheetByName(CATALOG_SHEET);
+    if (cs && cs.getLastRow() >= 4) cs.getRange(4, 1, cs.getLastRow() - 3, 3).getValues().forEach(function (r) { const s = String(r[0] || '').trim(); if (s) cat[s] = [String(r[1] || ''), String(r[2] || '')]; });
+    const sh = moqSheet_(), last = sh.getLastRow(), now = new Date(), at = {};
+    const cells = last > 1 ? sh.getRange(2, 4, last - 1, 2).getValues() : [];
+    if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r, i) { const s = String(r[0] || '').trim(); if (s) (at[s] = at[s] || []).push(i); });
+    const add = [];
+    list.forEach(function (s) {
+      if (at[s]) at[s].forEach(function (i) { cells[i] = [v, now]; });
+      else if (cat[s]) add.push([text_(s), text_(cat[s][0]), text_(cat[s][1]), v, now]);
+      else throw new Error('상품을 찾지 못했어요: ' + s);
+    });
+    if (cells.length) sh.getRange(2, 4, cells.length, 2).setValues(cells);
+    if (add.length) sh.getRange(last + 1, 1, add.length, 5).setValues(add);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  MOQ_ = null;
+  return moq_();
+}
+/** 최소 수량보다 적게 담은 발주 막기. 이미 넣은 발주를 고칠 때는 그 발주에 있던 수량까지는 그대로 둘 수 있어요 */
+function checkMoq_(order, before) {
+  const count = function (o) {
+    const q = {};
+    ((o && o.groups) || []).forEach(function (g) { ((g && g.lines) || []).forEach(function (l) { q[l.sku] = (q[l.sku] || 0) + (Number(l.qty) || 0); }); });
+    return q;
+  };
+  const m = moq_(), q = count(order), olds = (before || []).map(count), bad = [];
+  order.groups.forEach(function (g) { (g.lines || []).forEach(function (l) {
+    const n = Number(m[l.sku]) || 0;
+    if (!(q[l.sku] < n)) return;
+    if (olds.some(function (o) { return o[l.sku] > 0 && q[l.sku] >= o[l.sku]; })) return;
+    bad.push(String(l.name || l.sku).slice(0, 60) + ' ≥ ' + n);
+  }); });
+  if (bad.length) throw new Error('최소 수량보다 적은 상품이 있어요. 새로고침한 뒤 다시 확인해 주세요 (' + bad.slice(0, 3).join(', ') + (bad.length > 3 ? ' …' : '') + ')');
+}
+
 // ---------- BEST 상품 ----------
 // 보이는 BEST = 직접 고른 BEST (스크립트 속성 BEST_SKUS) + 자동 BEST ('자동 BEST' 탭) − 직접 끈 것 (BEST_OFF)
 // - 자동 BEST: 삼묘오피스 재고 현황판이 전체 출고량으로 카테고리별 상위 상품을 골라 '자동 BEST' 탭에 써요.
@@ -614,11 +686,11 @@ function gradeOf_(a) {
 /** 실제 사입가 정보 (서버 계산용) */
 function realPricing_(a) {
   const g = gradeOf_(a);
-  return { grade: g.name, rate: g.rate, rates: rates_(g.name), best: best_(), links: links_() };
+  return { grade: g.name, rate: g.rate, rates: rates_(g.name), best: best_(), links: links_(), moq: moq_() };
 }
 /** 거래처 화면에 주는 가격 정보. 사입가를 숨긴 거래처에는 비율을 보내지 않고 소비자가(100%)로만 보여요 */
 function pricing_(a) {
-  if (a && a.hidePrice) return { hide: true, grade: '', rate: 1, rates: {}, best: best_(), links: links_() };
+  if (a && a.hidePrice) return { hide: true, grade: '', rate: 1, rates: {}, best: best_(), links: links_(), moq: moq_() };
   return realPricing_(a);
 }
 /** 사입가를 숨긴 거래처에게 돌려주는 발주: 사입가 · 비율 · 사입가 합계를 소비자가로 바꿔요 (시트에는 실제 금액 그대로) */
@@ -659,7 +731,7 @@ function adminPricing_() {
   const gs = grades_(), table = {};
   gs.forEach(function (g) { table[g.name] = {}; });
   rateRows_().forEach(function (x) { if (table[x.grade]) table[x.grade][x.sku] = x.rate; });
-  return { fx: USD_RATE, grades: gs, table: table, best: best_(), bestAuto: autoBest_(), links: links_() };
+  return { fx: USD_RATE, grades: gs, table: table, best: best_(), bestAuto: autoBest_(), links: links_(), moq: moq_() };
 }
 
 // ---------- 상품 자세히 보기 링크 ('상품 링크' 탭: SKU | 상품명 | 링크 | 바꾼 시각) ----------
@@ -1339,6 +1411,7 @@ function saveOrder_(acc, order) {
   if (miss.length) throw new Error('내 정보에서 ' + miss.join(', ') + '을(를) 먼저 넣어 주세요');
   checkVisible_(acc, order);
   reprice_(acc, order);
+  checkMoq_(order);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -1523,6 +1596,7 @@ function editOrder_(acc, id, order) {
     const cur = r && toOrder_(r);
     if (!cur || cur.accountId !== acc.id) throw new Error('발주를 찾지 못했어요');
     if (cur.status === 'shipped') throw new Error('이미 발송된 발주는 고칠 수 없어요. 삼묘상점에 문의해 주세요');
+    checkMoq_(order, [cur, cur.request]);
     const now = new Date();
     if (cur.status === 'new') {
       const o = withContent_(cur, order, acc.company);
