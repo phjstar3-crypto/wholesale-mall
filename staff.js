@@ -32,6 +32,7 @@
         <div class="sw"><b>${esc(s.name)}</b>${s.mustChange ? ` <span class="acc-tag warn">임시 비밀번호</span>` : ""}
           <small><code>${esc(s.id)}</code> · 추가 ${esc(when(s.at) || "-")}${s.lastLogin ? ` · 마지막 로그인 ${esc(when(s.lastLogin))}` : " · 아직 로그인 안 함"}</small></div>
         <label class="staff-perm" title="켜면 이 직원도 '주문 화면 보기'에서 상품의 ★ BEST 를 켜고 끌 수 있어요"><input type="checkbox" data-perm="best"${s.best ? " checked" : ""} /> BEST 선택 허용</label>
+        <label class="staff-perm" title="켜면 이 직원도 '주문 화면 보기'에서 상품의 최소 주문 수량을 바꿀 수 있어요"><input type="checkbox" data-perm="moq"${s.moq ? " checked" : ""} /> 최소 수량 변경 허용</label>
         <button type="button" data-sact="reset">비밀번호 초기화</button>
         <button type="button" data-sact="remove" class="danger-ghost">삭제</button>
       </div>`).join("");
@@ -76,13 +77,13 @@
     }
   });
 
-  // 직원마다 'BEST 선택' 허용 켜기 · 끄기
+  // 직원마다 'BEST 선택' · '최소 수량 변경' 허용 켜기 · 끄기
   $("#staffList")?.addEventListener("change", async (e) => {
     const c = e.target.closest("[data-perm]"); if (!c) return;
     const key = ownerKey(), on = c.checked, id = c.closest(".staff-row").dataset.id, s = list.find((x) => x.id === id) || { name: id };
     if (!key) { c.checked = !on; toast("사장님(관리자 키)으로 로그인해야 바꿀 수 있어요"); return; }
     c.disabled = true;
-    try { list = await API.staffPerm(id, c.dataset.perm, on, key); render(); toast(on ? `${s.name} 직원도 이제 BEST를 고를 수 있어요` : `${s.name} 직원의 BEST 선택을 막았어요`); }
+    try { list = await API.staffPerm(id, c.dataset.perm, on, key); render(); const m = c.dataset.perm === "moq"; toast(on ? `${s.name} 직원도 이제 ${m ? "최소 수량을 바꿀" : "BEST를 고를"} 수 있어요` : `${s.name} 직원의 ${m ? "최소 수량 변경" : "BEST 선택"}을 막았어요`); }
     catch (err) { c.checked = !on; c.disabled = false; onErr(err); }
   });
 

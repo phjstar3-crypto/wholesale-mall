@@ -631,7 +631,7 @@
       try {
         const r = await call("adminData", { key });
         Session.preview = true;
-        Session.owner = key.indexOf("staff:") !== 0;   // 최소 수량 고치기: 사장님만
+        Session.canMoq = key.indexOf("staff:") !== 0 || !!(r.staff && r.staff.moq);     // 최소 수량 고치기: 사장님 + 허용받은 직원
         Session.canBest = key.indexOf("staff:") !== 0 || !!(r.staff && r.staff.best);   // BEST 고르기: 사장님 + 허용받은 직원
         await enter({ dataKey: r.dataKey, account: null, catalog: previewCountry(r.catalog || null), pricing: r.pricing || null });
         return true;

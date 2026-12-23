@@ -133,8 +133,8 @@
     // '전체'는 따로 두고 나머지만 옆으로 밀리게 (폰에서 '전체'가 늘 보이도록)
     const sc = $("#categories .chips-scroll"), left = sc ? sc.scrollLeft : 0;
     // BEST 버튼: 고른 상품이 있을 때만 (관리자 미리보기에는 늘 보여요)
-    // 사장님: 최소 수량을 아직 안 정한 상품만 모아 보기 (새 상품을 빠뜨리지 않게)
-    const unset = OWNER ? products.filter((p) => !MOQ[p.sku]).length : 0;
+    // 사장님 · 허용받은 직원: 최소 수량을 아직 안 정한 상품만 모아 보기 (새 상품을 빠뜨리지 않게)
+    const unset = CAN_MOQ ? products.filter((p) => !MOQ[p.sku]).length : 0;
     const moqChip = unset ? `<button type="button" class="chip chip-moq" data-nomoq aria-pressed="${state.noMoq}">최소 수량 미정<span class="n">${unset}</span></button>` : "";
     const bestChip = BEST.length || ADMIN
       ? `<button type="button" class="chip chip-best" data-best aria-pressed="${state.best}">BEST<span class="n">${BEST.length}</span></button>` : "";
@@ -153,7 +153,7 @@
   const pct = (r) => Math.round(r * 100);
   const ADMIN = !!(window.Session && window.Session.preview);   // 관리자 미리보기에서만 % 를 바꿀 수 있어요
   const CAN_BEST = ADMIN && !!window.Session.canBest;           // ★ BEST 켜고 끄기: 사장님 + 사장님이 허용한 직원
-  const OWNER = ADMIN && !!window.Session.owner;                // 최소 수량 고치기: 사장님만
+  const CAN_MOQ = ADMIN && !!window.Session.canMoq;             // 최소 수량 고치기: 사장님 + 사장님이 허용한 직원
   const HIDE = !!window.PRICE_HIDE && !ADMIN;   // 사입가를 숨긴 거래처: 사입가 · 비율 없이 소비자가만 보여요
   function priceHtml(p) {
     const tag = ADMIN
@@ -171,7 +171,7 @@
   // ---- 최소 주문 수량 ----
   function moqHtml(p) {
     const n = MOQ[p.sku] ? moqOf(p.sku) : 0;
-    if (OWNER) return `<button type="button" class="moq moq-edit${n ? "" : " none"}" data-moq title="최소 주문 수량 바꾸기">${n ? `최소 ${n}개` : "최소 미정"}<span aria-hidden="true">✎</span></button>`;
+    if (CAN_MOQ) return `<button type="button" class="moq moq-edit${n ? "" : " none"}" data-moq title="최소 주문 수량 바꾸기">${n ? `최소 ${n}개` : "최소 미정"}<span aria-hidden="true">✎</span></button>`;
     return n > 1 ? `<div class="moq">최소 ${n}개</div>` : "";
   }
   function moqDialog() {
@@ -408,7 +408,7 @@
       ? `<section class="group group-best"><h2>${bestBadge("group-best")}<span class="best-title">인기 상품</span><span class="muted">${bestItems.length}</span><span class="best-desc">판매량과 고객 만족도가 높은 상품을 추천해 드립니다</span></h2><div class="grid">${bestItems.map(cardHtml).join("")}</div></section>` : "";
     $("#productList").innerHTML = Object.keys(groups).length
       ? bestHtml + Object.entries(groups).map(([cat, items]) =>
-          `<section class="group"><h2>${esc(cat)}<span class="muted">${items.length}</span>${newCats.has(cat) ? newBadge("group-new") : ""}${OWNER ? `<button type="button" class="moq moq-edit group-moq" data-moq-cat="${esc(cat)}" title="이 카테고리 상품의 최소 수량을 한 번에 바꾸기">최소 수량 일괄 변경<span aria-hidden="true">✎</span></button>` : ""}</h2><div class="grid">${items.map(cardHtml).join("")}</div></section>`
+          `<section class="group"><h2>${esc(cat)}<span class="muted">${items.length}</span>${newCats.has(cat) ? newBadge("group-new") : ""}${CAN_MOQ ? `<button type="button" class="moq moq-edit group-moq" data-moq-cat="${esc(cat)}" title="이 카테고리 상품의 최소 수량을 한 번에 바꾸기">최소 수량 일괄 변경<span aria-hidden="true">✎</span></button>` : ""}</h2><div class="grid">${items.map(cardHtml).join("")}</div></section>`
         ).join("")
       : window.SHOP_FOREIGN && !products.length
         ? `<p class="muted">지금 주문할 수 있는 상품을 준비하고 있어요.</p>`
@@ -588,9 +588,9 @@
     list.addEventListener("click", (e) => {
       const rb = ADMIN && e.target.closest("[data-rate]");
       if (rb) { editRate(rb.closest(".card").dataset.sku); return; }
-      const mc = OWNER && e.target.closest("[data-moq-cat]");
+      const mc = CAN_MOQ && e.target.closest("[data-moq-cat]");
       if (mc) { editMoq("", mc.dataset.moqCat); return; }
-      const mq = OWNER && e.target.closest("[data-moq]");
+      const mq = CAN_MOQ && e.target.closest("[data-moq]");
       if (mq) { editMoq(mq.closest(".card").dataset.sku); return; }
       const bt = e.target.closest("[data-best-sku]");
       if (bt) { toggleBest(bt.closest(".card").dataset.sku, bt); return; }
