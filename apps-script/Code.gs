@@ -19,7 +19,8 @@
  *  - resolveRequest : 거래처의 수정 요청 반영 / 거절
  *  - deleteOrder    : 발주 삭제 (숨긴 '삭제된 발주' 시트로 옮겨 둬요. 발주번호는 다시 쓰지 않아요)
  *  - setRate        : 등급별 제품 사입가 비율
- *  - setBest        : 상품 BEST 표시 켜기 / 끄기
+ *  - setBest        : 상품 BEST 표시 켜기 / 끄기 (사장님 + 'BEST 선택'을 허용한 직원)
+ *  - staffPerm      : 직원마다 'BEST 선택' 허용 켜기 / 끄기 (사장님만)
  *  - setLink        : 상품 자세히 보기 링크(스마트스토어) 넣기 / 고치기 / 지우기
  *  - setGrade / saveGrades : 거래처 등급 바꾸기 / 등급 목록('사입가 등급' 탭) 저장
  *  - sendStatement  : 거래명세서 발행 — PDF를 첨부해 메일 보내기 ('명세서 발송' 탭에 기록)
@@ -89,8 +90,9 @@ function doPost(e) {
       case 'staffAdd':      auth_(req.key); return json_(Object.assign({ ok: true }, staffAdd_(req.id, req.name)));
       case 'staffReset':    auth_(req.key); return json_({ ok: true, password: staffReset_(req.id) });
       case 'staffRemove':   auth_(req.key); staffRemove_(req.id); return json_({ ok: true, staff: staffList_().map(staffPub_) });
+      case 'staffPerm':     auth_(req.key); return json_({ ok: true, staff: staffPerm_(req.id, req.perm, req.on === true) });
       case 'adminOrders':   auth_(req.key); return json_({ ok: true, orders: listOrders_() });
-      case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_('', true), pricing: adminPricing_() });   // 관리자 미리보기용 상품 열쇠
+      case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_('', true), pricing: adminPricing_(), staff: STAFF_ ? staffPub_(STAFF_) : null });   // 관리자 미리보기용 상품 열쇠
       case 'status':        auth_(req.key); return json_({ ok: true, order: setStatus_(req.id, req.status) });
       case 'resolveRequest': auth_(req.key); return json_({ ok: true, order: resolveRequest_(req.id, !!req.accept) });
       case 'deleteOrder':   auth_(req.key); deleteOrder_(req.id); return json_({ ok: true });
@@ -130,6 +132,8 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 // 사장님은 관리자 키, 직원은 메일 + 비밀번호로 로그인해요. 직원이 로그인하면 'staff:토큰'을 관리자 키 자리에 써요.
 // 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 · 채팅 답장 (거래처 관리 · 등급 · 삭제는 사장님만)
 const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
+// 사장님이 직원마다 켜 줄 수 있는 일 (action → 직원 정보의 허용 칸). 켜 주지 않으면 못 써요
+const STAFF_PERMS = { setBest: 'best' };
 const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
 const STAFF_MAX = 5;
 let ACTION_ = '';         // 지금 요청의 action
@@ -137,7 +141,7 @@ let STAFF_ = null;        // 지금 요청한 직원 (사장님이면 null)
 
 function staffList_() { try { return JSON.parse(prop_('STAFF') || '[]'); } catch (e) { return []; } }
 function staffSave_(list) { PropertiesService.getScriptProperties().setProperty('STAFF', JSON.stringify(list)); }
-function staffPub_(s) { return { id: s.id, name: s.name || '', at: s.at || '', lastLogin: s.lastLogin || '', mustChange: !!s.mustChange }; }
+function staffPub_(s) { return { id: s.id, name: s.name || '', at: s.at || '', lastLogin: s.lastLogin || '', mustChange: !!s.mustChange, best: s.best === true }; }
 function staffFind_(id) { id = String(id || '').toLowerCase(); return staffList_().filter(function (s) { return s.id === id; })[0] || null; }
 function staffSession_(token) {
   const raw = token ? prop_('stok:' + token) : null;
@@ -191,6 +195,19 @@ function staffAdd_(id, name) {
     return { staff: list.map(staffPub_), password: pw };
   } finally { lock.releaseLock(); }
 }
+/** 사장님: 직원에게 'BEST 선택' 같은 일을 허용하거나 막기 (로그인해 있는 직원에게도 바로 적용돼요) */
+function staffPerm_(id, perm, on) {
+  if (perm !== 'best') throw new Error('알 수 없는 권한이에요');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const list = staffList_(), s = list.filter(function (x) { return x.id === String(id || '').toLowerCase(); })[0];
+    if (!s) throw new Error('직원을 찾지 못했어요');
+    if (on) s.best = true; else delete s.best;
+    staffSave_(list);
+    return list.map(staffPub_);
+  } finally { lock.releaseLock(); }
+}
 /** 사장님: 직원 비밀번호 초기화 → 임시 비밀번호 (로그인해 있던 기기는 로그아웃) */
 function staffReset_(id) {
   const list = staffList_(), s = list.filter(function (x) { return x.id === String(id || '').toLowerCase(); })[0];
@@ -225,7 +242,8 @@ function auth_(key) {
   STAFF_ = null;
   if (key.indexOf('staff:') === 0) {
     const s = staffSession_(key.slice(6));
-    if (STAFF_OK.indexOf(ACTION_) < 0) throw new Error('이 기능은 사장님만 쓸 수 있어요');
+    const perm = STAFF_PERMS.hasOwnProperty(ACTION_) ? STAFF_PERMS[ACTION_] : '';
+    if (perm ? s[perm] !== true : STAFF_OK.indexOf(ACTION_) < 0) throw new Error(perm ? '사장님이 허용한 직원만 쓸 수 있어요' : '이 기능은 사장님만 쓸 수 있어요');
     // 임시 비밀번호로는 비밀번호 바꾸기만 할 수 있어요
     if (s.mustChange && ACTION_ !== 'auth' && ACTION_ !== 'staffPassword') throw new Error('먼저 새 비밀번호로 바꿔 주세요');
     STAFF_ = s;
