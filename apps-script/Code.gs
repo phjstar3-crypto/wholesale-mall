@@ -10,6 +10,8 @@
  *  - myOrders : 내 발주만 조회
  *  - editOrder: 확인 전이면 바로 수정, 확인 완료면 '수정 요청'으로 저장 (발송 완료는 불가)
  *  - saveDraft / getDraft : 고르던 상품 임시 저장 · 불러오기 (발주하면 지워져요)
+ *  - koreaList : 모든 한국 제품 보기 (가격 없이 정보만)
+ *  - chat / chatSend / chatImage : 채팅 문의 (자기 방만). 관리자 쪽은 chatRooms / chatOpen / chatReply / chatPhoto
  *  - updateProfile / changePassword : 내 정보(사업자 정보 · 세금계산서 메일 · 사업자등록증) 고치기 / 비밀번호 바꾸기
  * 관리자 (ADMIN_KEY 필요)
  *  - createAccount / updateAccount : 거래처 미리 등록(임시 비밀번호) / 정보 고치기
@@ -68,6 +70,14 @@ function doPost(e) {
       case 'updateProfile':  return json_({ ok: true, account: updateProfile_(session_(req.token), req.profile, req.cert) });
       case 'changePassword': return json_({ ok: true, account: changePassword_(session_(req.token), req.current, req.password) });
       case 'agree':          return json_({ ok: true, account: agree_(session_(req.token)) });
+      case 'koreaList': { if (req.key) { auth_(req.key); return json_({ ok: true, korea: korea_(req.country) }); } const a = session_(req.token); return json_({ ok: true, korea: korea_(a.country) }); }
+      case 'chat':      { const a = session_(req.token); return json_(Object.assign({ ok: true }, chatRoom_(a.id, req, false))); }
+      case 'chatSend':  { const a = session_(req.token); chatAdd_(a, false, req); return json_(Object.assign({ ok: true }, chatRoom_(a.id, {}, false))); }
+      case 'chatImage': { const a = session_(req.token); return json_({ ok: true, data: chatImage_(req.id, a.id) }); }
+      case 'chatRooms': auth_(req.key); return json_(Object.assign({ ok: true }, chatRooms_(req.v)));
+      case 'chatOpen':  auth_(req.key); return json_(Object.assign({ ok: true }, chatRoom_(String(req.id || ''), req, true)));
+      case 'chatReply': { auth_(req.key); const a = chatAcc_(req.id); chatAdd_(a, true, req); return json_(Object.assign({ ok: true }, chatRoom_(a.id, {}, true))); }
+      case 'chatPhoto': auth_(req.key); return json_({ ok: true, data: chatImage_(req.id, '') });
 
       case 'auth':          auth_(req.key); return json_({ ok: true, staff: STAFF_ ? staffPub_(STAFF_) : null, weak: !STAFF_ && String(prop_('ADMIN_KEY') || '').length < 12 });
       case 'staffLogin':    return json_(Object.assign({ ok: true }, staffLogin_(req.loginId, req.password)));
@@ -113,8 +123,8 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 
 // ---------- 직원 계정 (발주 처리만) ----------
 // 사장님은 관리자 키, 직원은 메일 + 비밀번호로 로그인해요. 직원이 로그인하면 'staff:토큰'을 관리자 키 자리에 써요.
-// 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 (거래처 관리 · 등급 · 삭제는 사장님만)
-const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'accounts', 'staffPassword'];
+// 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 · 채팅 답장 (거래처 관리 · 등급 · 삭제는 사장님만)
+const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
 const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
 const STAFF_MAX = 5;
 let ACTION_ = '';         // 지금 요청의 action
@@ -299,6 +309,142 @@ function checkVisible_(acc, order) {
   order.groups.forEach(function (g) { ((g && g.lines) || []).forEach(function (l) {
     if (!l || !Object.prototype.hasOwnProperty.call(ok, String(l.sku))) throw new Error('주문할 수 없는 상품이 있어요. 새로고침한 뒤 다시 골라 주세요 · 部分商品無法訂購，請重新整理頁面');
   }); });
+}
+
+// ---------- 모든 한국 제품 보기 (정보만) ----------
+/** 국내에 파는 모든 상품: [상품명, SKU, 카테고리, 이 나라에서 주문할 수 있으면 1]. 가격은 보내지 않아요 */
+function korea_(country) {
+  const home = catalog_() || { products: [], images: {}, hide: [], newDates: {}, updatedAt: '' }, abroad = foreign_(country), can = {}, hide = {}, names = names_();
+  home.hide.forEach(function (s) { hide[s] = 1; });
+  if (abroad) catalog_(country).products.forEach(function (p) { can[p[1]] = 1; });
+  const out = { updatedAt: home.updatedAt, products: [], images: {}, newDates: {} };
+  home.products.forEach(function (p) {
+    const sku = p[1];
+    if (hide[sku]) return;
+    out.products.push([(abroad && names[sku] && names[sku][1]) || p[0], sku, p[2], !abroad || can[sku] ? 1 : 0]);
+    if (home.images[sku]) out.images[sku] = home.images[sku];
+    if (home.newDates[sku]) out.newDates[sku] = home.newDates[sku];
+  });
+  return out;
+}
+
+// ---------- 채팅 문의 (거래처 ↔ 삼묘상점) ----------
+// 거래처마다 따로인 1:1 방이에요. 다른 거래처의 대화는 볼 수 없어요. 숨긴 '채팅' 탭에 한 줄씩 쌓여요.
+// 사진은 드라이브 '거래처 채팅 사진' 폴더에 비공개로 두고, 그 방에서만 chatImage 로 읽어요.
+// 스크립트 속성: CHAT_V(전체 바뀐 표시) · cv:<아이디>(그 방 바뀐 표시) · crm:/crs:<아이디>(거래처 · 상점이 읽은 곳)
+const CHAT_SHEET = '채팅';
+const CHAT_HEAD = ['보낸 시각', '거래처 아이디', '상호', '보낸 쪽', '보낸 사람', '내용', '사진 파일 ID', '번호', '시각 숫자 (수정하지 마세요)'];
+const CHAT_ROOM_MAX = 300;    // 한 방에서 보여 주는 최근 메시지 수
+const CHAT_IMG_MAX = 4 * 1024 * 1024;
+function chatSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(CHAT_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(CHAT_SHEET);
+    sh.getRange(1, 1, 1, CHAT_HEAD.length).setValues([CHAT_HEAD]).setFontWeight('bold').setBackground('#1E4D76').setFontColor('#FFFFFF');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(6, 420);
+    sh.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
+    sh.hideSheet();
+  }
+  return sh;
+}
+function chatRows_() {
+  const sh = book_().getSheetByName(CHAT_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, CHAT_HEAD.length).getValues().map(function (r) {
+    return { room: String(r[1]), company: String(r[2]), shop: String(r[3]) === '삼묘상점', by: String(r[4] || ''), text: String(r[5] == null ? '' : r[5]), file: String(r[6] || ''), id: String(r[7]), ts: Number(r[8]) || 0 };
+  }).filter(function (m) { return m.room && m.id && m.ts; });
+}
+/** 화면에 주는 메시지. 거래처에게는 답한 직원 이름을 보내지 않아요 */
+function chatPub_(m, admin) {
+  const o = { id: m.id, ts: m.ts, shop: m.shop, text: m.text, img: !!m.file };
+  if (admin && m.shop) o.by = m.by;
+  return o;
+}
+function chatRead_(kind, id) { return Number(prop_(kind + id) || 0); }
+function chatBump_(id) {
+  const v = Date.now() + '-' + Utilities.getUuid().slice(0, 6);
+  PropertiesService.getScriptProperties().setProperty('cv:' + id, v);
+  PropertiesService.getScriptProperties().setProperty('CHAT_V', v);
+}
+function chatMark_(kind, id, ts) {
+  ts = Math.min(Number(ts) || 0, Date.now() + 60000);
+  if (!(ts > chatRead_(kind, id))) return;
+  PropertiesService.getScriptProperties().setProperty(kind + id, String(ts));
+  chatBump_(id);
+}
+/** 한 방의 대화. v 가 그대로면 시트를 읽지 않고 { same: true } */
+function chatRoom_(id, req, admin) {
+  if (req.read) chatMark_(admin ? 'crs:' : 'crm:', id, req.read);
+  const v = prop_('cv:' + id) || '0';
+  if (req.v && req.v === v) return { v: v, same: true };
+  const msgs = chatRows_().filter(function (m) { return m.room === id; }).slice(-CHAT_ROOM_MAX).map(function (m) { return chatPub_(m, admin); });
+  return { v: v, msgs: msgs, mine: chatRead_(admin ? 'crs:' : 'crm:', id), other: chatRead_(admin ? 'crm:' : 'crs:', id) };
+}
+function chatAdd_(acc, shop, req) {
+  const text = clean_(req.text, 1000), img = req.img && req.img.data ? req.img : null;
+  if (!text && !img) throw new Error('보낼 내용을 써 주세요');
+  if (!shop) {   // 거래처: 1분에 40개까지
+    const cache = CacheService.getScriptCache(), k = 'chn:' + acc.id, n = Number(cache.get(k) || 0);
+    if (n >= 40) throw new Error('메시지를 너무 많이 보냈어요. 잠시 뒤에 다시 보내 주세요');
+    cache.put(k, String(n + 1), 60);
+  }
+  const file = img ? chatSaveImg_(acc, img) : '';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = chatSheet_(), last = sh.getLastRow();
+    const prev = last > 1 ? Number(sh.getRange(last, 9).getValue()) || 0 : 0;
+    const ts = Math.max(Date.now(), prev + 1), id = Utilities.getUuid().slice(0, 13);
+    sh.appendRow([new Date(ts), text_(acc.id), text_(acc.company), shop ? '삼묘상점' : '거래처', text_(shop ? (STAFF_ ? STAFF_.name : '사장님') : acc.person), text_(text), text_(file), text_(id), ts]);
+    PropertiesService.getScriptProperties().setProperty((shop ? 'crs:' : 'crm:') + acc.id, String(ts));   // 답했으면 앞의 말도 읽은 거예요
+    chatBump_(acc.id);
+  } finally { lock.releaseLock(); }
+}
+function chatSaveImg_(acc, img) {
+  if (String(img.type) !== 'image/jpeg') throw new Error('사진만 보낼 수 있어요');
+  const bytes = Utilities.base64Decode(String(img.data));
+  if (bytes.length > CHAT_IMG_MAX) throw new Error('사진이 너무 커요');
+  const props = PropertiesService.getScriptProperties(), fid = props.getProperty('CHAT_FOLDER');
+  let folder = null;
+  if (fid) try { folder = DriveApp.getFolderById(fid); } catch (e) { folder = null; }
+  if (!folder) { folder = DriveApp.createFolder('거래처 채팅 사진'); props.setProperty('CHAT_FOLDER', folder.getId()); }
+  const name = (clean_(acc.company, 40) || '거래처') + '_' + Utilities.formatDate(new Date(), TZ, 'yyMMdd_HHmm') + '.jpg';
+  return folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', name)).getId();
+}
+/** 채팅 사진 읽기: room 을 주면 그 방의 사진만 (거래처는 자기 방만) */
+function chatImage_(mid, room) {
+  const m = chatRows_().filter(function (x) { return x.id === String(mid || '') && x.file && (!room || x.room === room); })[0];
+  if (!m) throw new Error('사진을 찾지 못했어요');
+  return Utilities.base64Encode(DriveApp.getFileById(m.file).getBlob().getBytes());
+}
+/** 관리자: 방 목록 (대화가 있는 방 + 승인된 거래처) */
+function chatRooms_(v0) {
+  const v = prop_('CHAT_V') || '0';
+  if (v0 && v0 === v) return { v: v, same: true };
+  const by = {}, out = [];
+  chatRows_().forEach(function (m) { const b = by[m.room] || (by[m.room] = { list: [], company: '' }); b.list.push(m); b.company = m.company || b.company; });
+  const seen = {};
+  accRows_().map(acc_).forEach(function (a) {
+    if (!by[a.id] && a.status !== 'approved') return;
+    seen[a.id] = 1;
+    out.push({ id: a.id, company: a.company, person: a.person, country: a.country, status: a.status });
+  });
+  Object.keys(by).forEach(function (id) { if (!seen[id]) out.push({ id: id, company: by[id].company, person: '', country: '', status: 'gone' }); });
+  out.forEach(function (r) {
+    const b = by[r.id], read = chatRead_('crs:', r.id);
+    if (!b) return;
+    const m = b.list[b.list.length - 1];
+    r.last = { ts: m.ts, shop: m.shop, text: m.text.slice(0, 80), img: !!m.file };
+    r.unread = b.list.filter(function (x) { return !x.shop && x.ts > read; }).length;
+  });
+  return { v: v, rooms: out };
+}
+function chatAcc_(id) {
+  const a = findAcc_(id);
+  if (!a) throw new Error('거래처를 찾지 못했어요');
+  return a;
 }
 
 // ---------- 제품별 사입가 비율 (숨긴 '사입가 비율' 탭: SKU | 비율 | 바꾼 시각 | 등급) ----------
