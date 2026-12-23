@@ -50,7 +50,7 @@ const TZ = 'Asia/Seoul';
 
 // ---------- 입구 ----------
 function doPost(e) {
-  GRADES_ = null;
+  GRADES_ = null; NAMES_ = null;
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: '잘못된 요청이에요' }); }
   ACTION_ = String((req && req.action) || ''); STAFF_ = null;
@@ -239,12 +239,13 @@ function catalog_(country, admin) {
   const abroad = foreign_(country), none = abroad ? { updatedAt: '', products: [], images: {}, hide: [], newDates: {}, foreign: true } : null;
   const sh = SpreadsheetApp.getActive().getSheetByName(CATALOG_SHEET);
   if (!sh || sh.getLastRow() < 4) return none;
-  const vals = sh.getRange(1, 1, sh.getLastRow(), 10).getValues();
+  const vals = sh.getRange(1, 1, sh.getLastRow(), 11).getValues();
+  const hasEn = String(vals[2][10]).trim() === '상품명(영문)';
   const hasWorld = String(vals[2][7]).trim() === '글로벌' && String(vals[2][8]).trim() === '글로벌 국가';
   const day = function (v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v || '').trim(); };
   const out = { updatedAt: day(vals[0][1]), products: [], images: {}, hide: [], newDates: {} };
   if (abroad) out.foreign = true;
-  if (admin) out.world = {};
+  if (admin) { out.world = {}; out.en = {}; }   // en: 영문 상품명 (관리자가 나라를 골라 미리 볼 때 써요)
   for (let i = 3; i < vals.length; i++) {
     const r = vals[i], sku = String(r[0] || '').trim();
     if (!sku) continue;
@@ -253,7 +254,9 @@ function catalog_(country, admin) {
     if (abroad && !glob && nat.indexOf(country) < 0) continue;
     if (!abroad && !admin && !glob && nat.length && nat.indexOf(HOME) < 0) continue;   // 국가만 고른 상품은 그 나라 전용이라 국내에는 안 보여요
     if (admin && (glob || nat.length)) out.world[sku] = [glob ? 1 : 0, nat.join(', ')];
-    out.products.push([String(r[1] || ''), sku, String(r[2] || ''), Number(r[3]) || 0]);
+    const en = hasEn ? String(r[10] || '').trim() : '';
+    if (admin && en) out.en[sku] = en;
+    out.products.push([abroad && en ? en : String(r[1] || ''), sku, String(r[2] || ''), Number(r[3]) || 0]);   // 해외 회원은 영문 상품명 (비어 있으면 원래 이름)
     if (String(r[4] || '').trim()) out.images[sku] = String(r[4]).trim();
     if (String(r[5] || '').trim()) out.hide.push(sku);
     const d = day(r[6]); if (d) out.newDates[sku] = d;
@@ -272,6 +275,20 @@ function shop_(a) {
   pr.best = (pr.best || []).filter(function (s) { return ok[s]; });
   pr.links = only(pr.links);
   return { dataKey: '', catalog: cat, pricing: pr };
+}
+/** SKU → [원래 상품명, 영문 상품명]. 발주는 늘 원래 이름으로 저장하고, 해외 회원에게 돌려줄 때만 영문으로 바꿔요 */
+let NAMES_ = null;
+function names_() {
+  if (NAMES_) return NAMES_;
+  const out = {}, sh = SpreadsheetApp.getActive().getSheetByName(CATALOG_SHEET);
+  if (sh && sh.getLastRow() >= 4) {
+    const vals = sh.getRange(3, 1, sh.getLastRow() - 2, 11).getValues();
+    const hasEn = String(vals[0][10]).trim() === '상품명(영문)';
+    vals.slice(1).forEach(function (r) {
+      const sku = String(r[0] || '').trim(); if (sku) out[sku] = [String(r[1] || ''), hasEn ? String(r[10] || '').trim() : ''];
+    });
+  }
+  return (NAMES_ = out);
 }
 /** 해외 회원: 그 나라에 보이는 상품만 발주할 수 있어요 */
 function checkVisible_(acc, order) {
@@ -438,13 +455,13 @@ function pricing_(a) {
 /** 사입가를 숨긴 거래처에게 돌려주는 발주: 사입가 · 비율 · 사입가 합계를 소비자가로 바꿔요 (시트에는 실제 금액 그대로) */
 function maskOrder_(a, o) {
   if (o && a && foreign_(a.country)) {   // 해외 회원: 소비자가 · 비율 · 등급은 빼고 돌려줘요
-    const w = JSON.parse(JSON.stringify(o));
+    const w = JSON.parse(JSON.stringify(o)), nm = names_();
     if (!w.fx) w.fx = USD_RATE;
     [w, w.request].forEach(function (x) {
       if (!x) return;
       delete x.rate; delete x.grade;
       if (x.totals) delete x.totals.retail;
-      (x.groups || []).forEach(function (g) { (g.lines || []).forEach(function (l) { delete l.retail; delete l.rate; }); });
+      (x.groups || []).forEach(function (g) { (g.lines || []).forEach(function (l) { delete l.retail; delete l.rate; const n = nm[l.sku]; if (n && n[1]) l.name = n[1]; }); });
     });
     return w;
   }
@@ -645,10 +662,12 @@ function reprice_(acc, order) {
   if (sh && sh.getLastRow() >= 4) sh.getRange(4, 1, sh.getLastRow() - 3, 4).getValues().forEach(function (r) {
     const sku = String(r[0] || '').trim(); if (sku) retail[sku] = Number(r[3]) || 0;
   });
+  const nm = foreign_(acc.country) ? names_() : {};   // 해외 회원 화면은 영문 이름이라, 발주서에는 원래 이름으로 되돌려 저장해요
   const t = { kinds: 0, qty: 0, retail: 0, amount: 0, ask: false };
   order.groups.forEach(function (g) {
     let ga = 0, gq = 0;
     (g.lines || []).forEach(function (l) {
+      const n = nm[l.sku]; if (n && n[0]) l.name = n[0];
       const q = Math.max(0, Math.floor(Number(l.qty) || 0));
       l.qty = q;
       if (Object.prototype.hasOwnProperty.call(retail, l.sku)) {
