@@ -279,11 +279,20 @@
   // ---- 고르기 ----
   function onRender() {
     const picking = !!state.pick;
+    const inv = picking && state.pickFor === "inv";   // 해외 인보이스(invoice.js)도 같은 고르기 화면을 써요
     $("#pickStart").hidden = picking;
+    if ($("#invStart")) $("#invStart").hidden = picking;
+    $("#pickHint").textContent = inv ? "인보이스에 넣을 해외 발주를 눌러 고르세요. 해외 회원 발주(달러)만 보여요." : "명세서에 넣을 발주를 눌러 고르세요. 검색창에 업체명을 넣으면 그 업체 발주만 골라져요.";
+    $("#pickGo").textContent = inv ? "인보이스 보기" : "명세서 보기";
     $("#pickTools").hidden = !picking;
     $("#pickSum").hidden = !picking;
     document.body.classList.toggle("picking", picking);
-    if (picking) {
+    if (inv) {
+      const m = window.Invoice.sum([...state.pick]);
+      $("#pickCount").textContent = `${m.n}건 선택`;
+      $("#pickInfo").textContent = m.n ? ` · ${m.amount}${m.companies.length > 1 ? ` · 업체 ${m.companies.length}곳` : ""}` : "";
+      $("#pickGo").disabled = !m.n;
+    } else if (picking) {
       const m = build([...state.pick]);
       $("#pickCount").textContent = `${m.orders.length}건 선택`;
       $("#pickInfo").textContent = m.orders.length
@@ -291,10 +300,13 @@
       $("#pickGo").disabled = !m.orders.length;
     }
     if (state.stmt) draw();
+    if (state.inv && window.Invoice) window.Invoice.onRender();
   }
 
-  on("#pickStart", "click", () => { state.pick = new Set(); state.stmt = null; state.sel = null; render(); });
-  on("#pickCancel", "click", () => { state.pick = null; render(); });
+  const startPick = (what) => { state.pick = new Set(); state.pickFor = what; state.stmt = null; state.inv = null; state.sel = null; render(); };
+  on("#pickStart", "click", () => startPick(""));
+  on("#invStart", "click", () => startPick("inv"));
+  on("#pickCancel", "click", () => { state.pick = null; state.pickFor = ""; render(); });
   on(".pick-quick", "click", (e) => {
     const b = e.target.closest("button[data-range]"); if (!b || !state.pick) return;
     if (b.dataset.range === "none") { state.pick.clear(); render(); return; }
@@ -304,7 +316,15 @@
     render();
     toast(hit.length ? `${b.textContent} 발주 ${hit.length}건을 골랐어요` : `${b.textContent} 발주가 없어요`);
   });
-  on("#pickGo", "click", () => {
+  on("#pickGo", "click", async () => {
+    if (state.pickFor === "inv") {
+      const ids = [...(state.pick || [])], s = window.Invoice.sum(ids);
+      if (!s.n) return;
+      if (s.companies.length > 1) { toast(`인보이스는 업체 한 곳씩 만들어요 (지금 ${s.companies.join(", ")})`); return; }
+      $("#pickGo").disabled = true; $("#pickGo").textContent = "여는 중…";
+      if (!(await window.Invoice.open(ids)) && state.pick) onRender();
+      return;
+    }
     const m = build([...(state.pick || [])]);
     if (!m.orders.length) return;
     if (m.companies.length > 1 && !confirm(`업체가 ${m.companies.length}곳이에요 (${m.companies.join(", ")}). 그래도 한 장으로 만들까요?`)) return;
@@ -319,7 +339,7 @@
     render();
     if (window.matchMedia("(max-width: 1000px)").matches) window.scrollTo({ top: 0 });
   });
-  on("#stmtBack", "click", () => { state.pick = new Set(state.stmt || []); state.stmt = null; render(); });
+  on("#stmtBack", "click", () => { state.pickFor = ""; state.pick = new Set(state.stmt || []); state.stmt = null; render(); });
   on("#stmtForm", "input", onInput);
   on("#stmtForm", "change", onChange);
   on("#stmtRecvBook", "click", (e) => {
@@ -582,11 +602,11 @@
 
   // 화면의 명세서를 A4 PDF로 (base64). 그림으로 찍은 뒤, 발주 묶음이 잘리지 않는 곳에서 쪽을 나눠요.
   const PDF_W = 703, MARGIN = 12, INNER_W = 210 - MARGIN * 2, INNER_H = 297 - MARGIN * 2 - 6; // mm (아래 6mm는 쪽 번호)
-  async function makePdf() {
+  async function makePdf(markup) {
     await loadH2P();
     const box = document.createElement("div");
     box.className = "pdf-stage";
-    box.innerHTML = html(model);
+    box.innerHTML = markup || html(model);
     const el = box.firstElementChild;
     el.classList.add("pdf");
     document.body.appendChild(box);
@@ -596,11 +616,13 @@
       const top = el.getBoundingClientRect().top, H = el.offsetHeight;
       const bottom = (n) => Math.round(n.getBoundingClientRect().bottom - top);
       const good = new Set([H]), ok = new Set();
-      el.querySelectorAll(".stmt-head, .stmt-parties, .stmt-total, .stmt-table thead, tr.ogap, tr.osub, .sum-body, .stmt-note").forEach((n) => good.add(bottom(n)));
+      el.querySelectorAll(".stmt-head, .stmt-parties, .stmt-total, .stmt-table thead, tr.ogap, tr.osub, .sum-body, .stmt-note, .inv-table tbody:not(.inv-sum) tr, .inv-ref, .inv-bank, .inv-sign").forEach((n) => good.add(bottom(n)));
       el.querySelectorAll(".stmt-table tbody tr").forEach((n) => ok.add(bottom(n)));
       const pageH = Math.floor(PDF_W * INNER_H / INNER_W);
+      // 인보이스는 조금 넘치면 줄여서 한 장에 담아요
+      const fit = el.classList.contains("inv") && H > pageH && H <= pageH * 1.2 ? pageH / H : 1;
       const cuts = [0];
-      while (H - cuts[cuts.length - 1] > pageH) {
+      while (fit === 1 && H - cuts[cuts.length - 1] > pageH) {
         const y0 = cuts[cuts.length - 1], lim = y0 + pageH;
         const pick = (set) => Math.max(-1, ...[...set].filter((y) => y > y0 + pageH * 0.4 && y <= lim));
         let y = pick(good); if (y < 0) y = pick(ok); if (y < 0) y = lim;
@@ -620,7 +642,7 @@
         g.fillStyle = "#fff"; g.fillRect(0, 0, part.width, part.height);
         g.drawImage(canvas, 0, Math.round(y0 * scale), canvas.width, part.height, 0, 0, part.width, part.height);
         if (i) pdf.addPage();
-        pdf.addImage(part.toDataURL("image/jpeg", 0.9), "JPEG", MARGIN, MARGIN, INNER_W, h * INNER_W / PDF_W);
+        pdf.addImage(part.toDataURL("image/jpeg", 0.9), "JPEG", MARGIN + INNER_W * (1 - fit) / 2, MARGIN, INNER_W * fit, h * INNER_W * fit / PDF_W);
         if (n > 1) { pdf.setFontSize(8); pdf.setTextColor(150); pdf.text(`${i + 1} / ${n}`, 105, 297 - MARGIN + 4, { align: "center" }); }
       }
       return pdf.output("datauristring").split(",")[1] || "";
@@ -676,5 +698,5 @@
     catch { $i("issSms").select(); toast("Ctrl+C 로 복사해 주세요"); }
   });
 
-  window.Statement = { onRender };
+  window.Statement = { onRender, pdf: makePdf, loadPdf: loadH2P };
 })();

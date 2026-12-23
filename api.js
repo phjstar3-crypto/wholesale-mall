@@ -94,6 +94,10 @@
     /** { accounts, grades } */
     /** 거래명세서 메일 보내기 → { sentAt, to } */
     async sendStatement(mail, key) { return call("sendStatement", { mail, key }); },
+    /** 해외 인보이스: { info(우리 주소 · 계좌 · 서명), used(보낸 번호) } */
+    async invoiceInfo(key) { return call("invoiceInfo", { key }); },
+    async saveInvoiceInfo(info, key) { return (await call("saveInvoiceInfo", { info, key })).info; },
+    async sendInvoice(mail, key) { return call("sendInvoice", { mail, key }); },
     async accounts(key) { const r = await call("accounts", { key }); return { accounts: r.accounts, grades: r.grades || [] }; },
     /** 거래처 등급 바꾸기 → 바뀐 거래처 */
     /** 거래처 미리 등록 → { account, password(임시) } */

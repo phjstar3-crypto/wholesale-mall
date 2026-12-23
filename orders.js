@@ -66,6 +66,8 @@
   function filtered() {
     const q = state.q.trim().toLowerCase();
     return state.orders.filter((o) =>
+      // 인보이스를 만들 때는 해외 발주(달러)만
+      (!state.pick || state.pickFor !== "inv" || o.fx > 0) &&
       // '확인 전'에는 수정 요청이 온 발주도 함께 보여요
       (state.filter === "all" || (o.status || "new") === state.filter || (state.filter === "new" && o.request)) &&
       (!q || [o.id, o.customer.company, o.customer.person, o.customer.phone].join(" ").toLowerCase().includes(q))
@@ -119,7 +121,7 @@
               <span class="amt"><b>${D.totalText(o)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
             </button>`).join("")}
         </section>`).join("")
-      : `<p class="list-empty">${state.orders.length ? "조건에 맞는 발주가 없어요" : "아직 보낸 발주가 없어요"}</p>`;
+      : `<p class="list-empty">${state.pick && state.pickFor === "inv" ? "조건에 맞는 해외 발주가 없어요" : state.orders.length ? "조건에 맞는 발주가 없어요" : "아직 보낸 발주가 없어요"}</p>`;
     renderDetail();
     renderAdmin();
     if (window.Statement) window.Statement.onRender();
@@ -130,7 +132,9 @@
     // 거래명세서 화면 (statement.js)
     const sv = $("#stmtView");
     if (sv) sv.hidden = !state.stmt;
-    if (state.stmt) {
+    const iv = $("#invView");   // 해외 인보이스 (invoice.js)
+    if (iv) iv.hidden = !state.inv;
+    if (state.stmt || state.inv) {
       $("#detail").hidden = true; $("#detailEmpty").hidden = true;
       document.body.classList.add("has-sel");
       return;
@@ -336,14 +340,14 @@
       render();
       return;
     }
-    state.stmt = null;
+    state.stmt = null; state.inv = null;
     state.sel = b.dataset.id;
     history.replaceState(null, "", `#${encodeURIComponent(state.sel)}`);
     render();
     if (window.matchMedia("(max-width: 1000px)").matches) window.scrollTo({ top: 0 });
   });
   on("#back", "click", () => {
-    state.sel = null; state.stmt = null;
+    state.sel = null; state.stmt = null; state.inv = null;
     history.replaceState(null, "", location.pathname);
     render();
   });

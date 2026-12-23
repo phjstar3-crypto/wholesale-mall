@@ -61,6 +61,7 @@
         c += span;
       }
     });
+    for (const im of spec.images || []) ws.addImage(wb.addImage({ base64: im.base64, extension: "png" }), { tl: { col: im.col, row: im.row }, ext: { width: im.width, height: im.height } });
     if (spec.headerRow) ws.pageSetup.printTitlesRow = `${spec.headerRow}:${spec.headerRow}`;
 
     const buf = await wb.xlsx.writeBuffer();

@@ -7,7 +7,7 @@
   <title>삼묘상점 관리자</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="style.css?v=20261223c" />
-  <link rel="stylesheet" href="orders.css?v=20261222g" />
+  <link rel="stylesheet" href="orders.css?v=20261223d" />
 </head>
 <body class="admin-page" data-mode="admin">
   <header class="topbar no-print">
@@ -77,6 +77,37 @@
       <div class="actions">
         <button id="issCancel" type="button">취소</button>
         <button id="issSend" type="button" class="primary">메일 보내기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="invDialog" class="gate-dialog issue-dialog">
+    <form class="gate-card" method="dialog" onsubmit="return false">
+      <h2>인보이스 발행</h2>
+      <p class="muted" id="invSum"></p>
+      <div class="iss-sec">
+        <label class="iss-f">예상 발송일<input id="invShip" type="date" /></label>
+        <p class="iss-hint" id="invShipTxt"></p>
+      </div>
+      <div class="iss-sec">
+        <h3>메일 <small>인보이스를 PDF로 첨부해요 · lakepark@sammyostore.com 에 사본이 숨은참조로 가요</small></h3>
+        <label class="iss-f">받는 메일<input id="invTo" type="text" inputmode="email" autocomplete="off" placeholder="메일 주소 (여러 곳은 쉼표로)" /></label>
+        <label class="iss-f">참조<input id="invCc" type="text" inputmode="email" autocomplete="off" /></label>
+        <label class="iss-f">메일 언어<select id="invLang"></select></label>
+        <label class="iss-f">제목<input id="invSubj" type="text" maxlength="200" /></label>
+        <label class="iss-f iss-top">내용<textarea id="invBody" rows="14"></textarea></label>
+        <div class="iss-row"><span class="iss-att">첨부 <b id="invFile"></b></span><button type="button" id="invReset" class="link">기본 문구로 되돌리기</button></div>
+        <details class="inv-ko"><summary>기본 문구의 한국어 뜻 보기</summary><pre id="invKo"></pre></details>
+      </div>
+      <div class="iss-sec">
+        <h3>짧은 안내 <small>채팅이나 메신저에 붙여 넣어 메일을 보냈다고 알려 주세요</small></h3>
+        <label class="iss-f iss-top">내용<textarea id="invShort" rows="3"></textarea></label>
+        <div class="iss-row"><span></span><button type="button" id="invShortCopy" class="ghost">안내 문구 복사</button></div>
+      </div>
+      <p class="iss-err" id="invErr" role="alert" hidden></p>
+      <div class="actions">
+        <button id="invCancel" type="button">취소</button>
+        <button id="invSend" type="button" class="primary">메일 보내기</button>
       </div>
     </form>
   </dialog>
@@ -166,8 +197,11 @@
         <button id="pickStart" type="button" class="pick-start">
           <span><b>거래명세서 만들기</b><small>발주를 골라 한 장으로 합산해요</small></span><span aria-hidden="true">›</span>
         </button>
+        <button id="invStart" type="button" class="pick-start inv-start">
+          <span><b>인보이스 발행하기</b><small>해외 발주를 골라 영문 인보이스를 만들어요</small></span><span aria-hidden="true">›</span>
+        </button>
         <div id="pickTools" class="pick-tools" hidden>
-          <p class="pick-hint">명세서에 넣을 발주를 눌러 고르세요. 검색창에 업체명을 넣으면 그 업체 발주만 골라져요.</p>
+          <p class="pick-hint" id="pickHint">명세서에 넣을 발주를 눌러 고르세요. 검색창에 업체명을 넣으면 그 업체 발주만 골라져요.</p>
           <div class="pick-quick" role="group" aria-label="기간으로 고르기">
             <button type="button" data-range="thisWeek">이번 주</button>
             <button type="button" data-range="lastWeek">지난 주</button>
@@ -254,6 +288,45 @@
         </details>
         <div id="stmtDoc"></div>
       </div>
+
+      <!-- 해외 인보이스 (invoice.js) -->
+      <div id="invView" hidden>
+        <div class="toolbar no-print">
+          <button id="invBack" type="button" class="ghost">← 발주 고르기</button>
+          <span class="pill ship">인보이스</span>
+          <span id="invMeta" class="muted-sm"></span>
+          <div class="tools">
+            <button id="invXlsx" type="button">엑셀 저장</button>
+            <button id="invPdf" type="button" class="primary">PDF 저장</button>
+            <button id="invIssue" type="button" class="issue">인보이스 발행</button>
+          </div>
+        </div>
+        <p id="invWarn" class="inv-warn no-print" role="status" hidden></p>
+        <details id="invForm" class="stmt-form no-print" open>
+          <summary><b>인보이스 정보</b><small>고치면 바로 인보이스에 들어가요</small></summary>
+          <div class="stmt-cols">
+            <fieldset>
+              <legend>번호 · 배송비</legend>
+              <label>번호<input id="invNo" maxlength="40" autocomplete="off" /></label>
+              <label>날짜<input id="invDate" type="date" /></label>
+              <label>배송비 ($)<input id="invFee" type="number" min="0" step="0.01" inputmode="decimal" placeholder="비워 두면 배송비 줄이 빠져요" /></label>
+              <label>배송비 이름<input id="invFeeLabel" maxlength="60" autocomplete="off" /></label>
+              <label class="stmt-addr">비고<textarea id="invNote" rows="2" placeholder="영문으로 적어 주세요 (없으면 비워 두기)"></textarea></label>
+              <label class="inv-check"><span>서명</span><span><input id="invSign" type="checkbox" /> 서명 그림 넣기</span></label>
+            </fieldset>
+            <fieldset>
+              <legend>받는 곳 (Bill To) <small id="invRecvFor"></small></legend>
+              <div id="invRecv" class="inv-fields"></div>
+            </fieldset>
+          </div>
+          <details class="inv-more"><summary><b>품목 영문 이름</b><small>고친 이름은 다음에도 써요</small></summary><div id="invNames" class="inv-fields two"></div></details>
+          <details class="inv-more" id="invMine"><summary><b>우리 회사 · 입금 계좌</b><small>모든 인보이스에 같이 써요</small></summary>
+            <div id="invSeller" class="inv-fields two"></div>
+            <div class="inv-save" id="invSaveRow"><small>저장해야 다음 인보이스에도 들어가요</small><button id="invSave" type="button" class="primary" disabled>저장</button></div>
+          </details>
+        </details>
+        <div id="invDoc"></div>
+      </div>
     </section>
   </main>
 
@@ -302,14 +375,15 @@
 
   <script src="config.js?v=20261223c"></script>
   <script src="order-doc.js?v=20261222g"></script>
-  <script src="excel.js?v=20261214b"></script>
-  <script src="api.js?v=20261223c"></script>
-  <script src="orders.js?v=20261222g"></script>
+  <script src="excel.js?v=20261223d"></script>
+  <script src="api.js?v=20261223d"></script>
+  <script src="orders.js?v=20261223d"></script>
   <script src="profile.js?v=20261222e"></script>
   <script src="pwtoggle.js?v=20261214d"></script>
   <script src="admin.js?v=20261223c"></script>
   <script src="staff.js?v=20261214b"></script>
   <script src="chat.js?v=20261223c"></script>
-  <script src="statement.js?v=20261214b"></script>
+  <script src="statement.js?v=20261223d"></script>
+  <script src="invoice.js?v=20261223d"></script>
 </body>
 </html>
