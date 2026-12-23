@@ -1,13 +1,16 @@
 // 거래처 로그인 화면 — 가입 신청 → 삼묘상점 승인 → 자기 아이디·비밀번호로 로그인
 // 로그인하면 구글 시트(Apps Script)가 로그인 토큰과 상품 데이터 열쇠를 줘요.
 // 열쇠로 data/locked.js 를 풀어 window.PRODUCTS_RAW 등에 넣고, data-next 의 스크립트를 차례로 불러옵니다.
-// 창(탭)을 닫으면 자동으로 로그아웃돼요. 계정이 정지되면 바로 로그인 화면으로 돌아가요.
+// 자동 로그인을 켜면 이 기기에서 최대 30일 동안 로그인이 유지되고, 끄면 창(탭)을 닫을 때 로그아웃돼요.
+// 계정이 정지되면 바로 로그인 화면으로 돌아가요.
 (function () {
   "use strict";
   const me = document.currentScript;
   const NEXT = (me.dataset.next || "").split(/\s+/).filter(Boolean);
   const NEEDS_DATA = me.dataset.decrypt !== "no";
   const STORE = "samyo-session";
+  const AUTO = "samyo-auto";            // 자동 로그인을 켠 기기의 로그인 정보
+  const AUTO_PICK = "samyo-auto-pick";  // 마지막에 고른 자동 로그인 켬/끔
   const ENDPOINT = String((window.ORDER_CONFIG || {}).appsScriptUrl || "").trim();
   const L = window.LOCKED_DATA;
 
@@ -90,10 +93,20 @@
   // ---- 로그인 정보 (다른 스크립트도 씀: window.Session) ----
   const Session = {
     preview: false,
-    // sessionStorage: 창(탭)을 닫으면 지워져서 자동으로 로그아웃돼요
-    get() { try { return JSON.parse(sessionStorage.getItem(STORE) || "null"); } catch { return null; } },
-    set(s) { try { sessionStorage.setItem(STORE, JSON.stringify(s)); } catch {} },
-    clear() { try { for (const k of [STORE, "samyo-wholesale-cart", "samyo-wholesale-form"]) sessionStorage.removeItem(k); } catch {} },
+    // 자동 로그인: localStorage(AUTO) 에 남아서 창을 닫아도 유지돼요 (서버 로그인 기간 30일까지)
+    // 끄면: sessionStorage 라서 창(탭)을 닫으면 지워지고 로그아웃돼요. 둘 중 한 곳에만 둬요
+    get auto() { try { return !sessionStorage.getItem(STORE) && !!localStorage.getItem(AUTO); } catch { return false; } },
+    get() { try { return JSON.parse(sessionStorage.getItem(STORE) || localStorage.getItem(AUTO) || "null"); } catch { return null; } },
+    set(s, auto = this.auto) {
+      const v = JSON.stringify(s);
+      if (auto) try { localStorage.setItem(AUTO, v); sessionStorage.removeItem(STORE); return; } catch {}
+      try { localStorage.removeItem(AUTO); } catch {}
+      try { sessionStorage.setItem(STORE, v); } catch {}
+    },
+    clear() {
+      try { for (const k of [STORE, "samyo-wholesale-cart", "samyo-wholesale-form"]) sessionStorage.removeItem(k); } catch {}
+      try { for (const k of [AUTO, "samyo-auto-cart"]) localStorage.removeItem(k); } catch {}
+    },
     get token() { return (this.get() || {}).token || ""; },
     get account() { return (this.get() || {}).account || null; },
     async logout() {
@@ -341,6 +354,9 @@
   #site-gate .admin-in a:hover{color:#1e4d76;text-decoration:underline}
   #site-gate .okbox{background:#e8f7ef;color:#11804c;border-radius:14px;padding:16px;font-size:14px;line-height:1.6;margin:4px 0 0}
   #site-gate .card.wide{width:min(560px,100%)}
+  #site-gate .auto{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:#1b2533;cursor:pointer}
+  #site-gate .auto input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#1e4d76}
+  #site-gate .auto small{font-size:12px;color:#8a919b}
   #site-gate .hint.center{text-align:center;margin:10px 0 0}
   #site-gate .pf label b{color:#d6343f;font-weight:600;margin-left:2px}
   #site-gate .pf .file input{width:1px;height:1px;padding:0}
@@ -367,6 +383,7 @@
       <form autocomplete="on">
         <label>메일 주소<input name="loginId" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
         <label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+        <label class="auto"><input name="auto" type="checkbox"><span>자동 로그인</span><small>이 기기에서 30일 동안 유지</small></label>
         <button class="go" type="submit">로그인</button>
         <p class="err" role="alert">${esc(msg || "")}</p>
       </form>
@@ -377,6 +394,10 @@
       <p class="admin-in"><a href="admin.html">삼묘상점 관리자 로그인</a></p>`);
     const form = b.querySelector("form"), btn = b.querySelector(".go"), err = b.querySelector(".err");
     // 예전 영문 아이디로도 로그인할 수 있게 메일 모양 검사는 하지 않아요
+    // 자동 로그인: 전에 고른 대로. 처음이면 폰 · 태블릿은 켜고, 여럿이 쓸 수 있는 컴퓨터는 꺼 둬요
+    let pick = "";
+    try { pick = localStorage.getItem(AUTO_PICK) || ""; } catch {}
+    form.elements.auto.checked = pick ? pick === "on" : matchMedia("(pointer: coarse)").matches;
     form.elements.loginId.type = "text";
     form.elements.loginId.setAttribute("inputmode", "email");
     b.querySelector("[data-to]").addEventListener("click", () => showSignup());
@@ -388,7 +409,10 @@
       try {
         const r = await call("login", { loginId: form.elements.loginId.value.trim(), password: form.elements.password.value });
         const s = { token: r.token, account: r.account, dataKey: r.dataKey, catalog: r.catalog || null, pricing: r.pricing || null };
-        Session.set(s);
+        const auto = form.elements.auto.checked;
+        Session.clear();   // 전에 쓰던 계정의 정보 · 담은 상품이 섞이지 않게
+        try { localStorage.setItem(AUTO_PICK, auto ? "on" : "off"); } catch {}
+        Session.set(s, auto);
         await enter(s);
       } catch (x) {
         err.textContent = x.message === "bad" ? "상품 데이터를 열지 못했어요. 삼묘상점에 알려 주세요." : /승인 전/.test(x.message) && !nowLang() ? `${x.message} · Your application is awaiting approval.` : x.message;
@@ -589,7 +613,7 @@
 
   async function start() {
     document.documentElement.classList.add("locked");
-    // 예전에 이 기기에 남겨 두던 로그인 정보는 지워요 (지금은 창을 닫으면 로그아웃)
+    // 예전 방식으로 이 기기에 남겨 두던 로그인 정보는 지워요 (자동 로그인은 AUTO 를 써요)
     try { for (const k of ["samyo-session", "samyo-admin-key", "samyo-wholesale-cart", "samyo-wholesale-form"]) localStorage.removeItem(k); } catch {}
     if (!ENDPOINT) { message("아직 준비 중이에요. 삼묘상점에 문의해 주세요."); return; }
     if (NEEDS_DATA && (!L || !window.crypto?.subtle)) {

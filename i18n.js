@@ -162,6 +162,7 @@
     ["주문서 만들기", "Review order", "建立訂單", "生成订单", "注文書を作成"],
     ["창을 닫으면 자동으로 로그아웃되고 담은 상품도 사라져요. 나중에 이어서 고르려면", "Closing this window signs you out and clears your list. To continue later, press", "關閉視窗後會自動登出，已選商品也會清空。若要稍後繼續，請按", "关闭窗口后会自动退出登录，已选商品也会清空。如需稍后继续，请点击", "ウィンドウを閉じると自動的にログアウトし、選んだ商品も消えます。あとで続ける場合は"],
     ["을 눌러 주세요.", ".", "。", "。", "を押してください。"],
+    ["담은 상품은 이 기기에 남아 있어요. 다른 기기에서도 이어서 고르려면", "Your list stays on this device. To continue on another device, press", "已選商品會保留在此裝置上。若要在其他裝置繼續，請按", "已选商品会保留在此设备上。如需在其他设备继续，请点击", "選んだ商品はこの端末に残ります。別の端末で続ける場合は"],
     ["임시 저장됨", "Draft saved", "已暫存", "已暂存", "一時保存済み"],
     ["상품을 더 고른 뒤에는 다시", "After adding more products, press again:", "繼續選購後，請再次按", "继续选购后，请再次点击", "商品を追加したら、もう一度"],
 
@@ -288,6 +289,8 @@
     ["비밀번호 보기", "Show password", "顯示密碼", "显示密码", "パスワードを表示"],
     ["비밀번호 숨기기", "Hide password", "隱藏密碼", "隐藏密码", "パスワードを隠す"],
     ["로그인", "Sign in", "登入", "登录", "ログイン"],
+    ["자동 로그인", "Keep me signed in", "自動登入", "自动登录", "自動ログイン"],
+    ["이 기기에서 30일 동안 유지", "30 days on this device", "在此裝置保留 30 天", "在此设备保留 30 天", "この端末で30日間"],
     ["로그아웃", "Sign out", "登出", "退出登录", "ログアウト"],
     ["처음이신가요?", "Business in Korea?", "韓國國內業者？", "韩国国内商家？", "韓国国内の事業者の方"],
     ["가입 신청 (내국인)", "Sign up (Korean form)", "申請加入（韓文表單）", "申请注册（韩文表单）", "会員登録（韓国語フォーム）"],
@@ -574,6 +577,6 @@
   window.I18N = { use, choose, tr, title, mount, rowHtml, countryLang, get lang() { return lang; } };
   // 이미 로그인한 창이면 처음부터 그 계정의 언어로
   let acc = null;
-  try { acc = (JSON.parse(sessionStorage.getItem("samyo-session") || "null") || {}).account; } catch {}
+  try { acc = (JSON.parse(sessionStorage.getItem("samyo-session") || localStorage.getItem("samyo-auto") || "null") || {}).account; } catch {}
   if (acc) use(acc.id, acc.country); else use("login", "");
 })();

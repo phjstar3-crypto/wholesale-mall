@@ -61,20 +61,25 @@
   const autoSet = new Set(window.BEST_AUTO || []);   // 관리자 미리보기: 자동 BEST 표시용
   const bestBadge = (cls) => `<span class="best-badge ${cls}" aria-label="인기 상품">BEST</span>`;
 
+  // 자동 로그인을 켠 기기는 담은 상품도 남겨 둬요. 발주를 고치는 중에는 이 창에만 (새 발주와 섞이지 않게)
+  const KEEP = !!(window.Session && window.Session.auto && !window.Session.preview);
+  const cartBox = () => (KEEP && !new URLSearchParams(location.search).get("edit") ? [localStorage, "samyo-auto-cart"] : [sessionStorage, CART_KEY]);
+
   // ---- 상태 ----
   // cats: 고른 카테고리들 (비어 있으면 '전체'). 여러 개 고를 수 있고, 다시 누르면 빠져요
   const state = { q: "", cats: new Set(), best: true, cart: loadCart() };
 
   function loadCart() {
     try {
-      const raw = JSON.parse(sessionStorage.getItem(CART_KEY) || "{}");
+      const [box, key] = cartBox();
+      const raw = JSON.parse(box.getItem(key) || "{}");
       const out = {};
       for (const [sku, qty] of Object.entries(raw)) if (bySku.has(sku) && qty > 0) out[sku] = qty;
       return out;
     } catch { return {}; }
   }
   function saveCart() {
-    try { sessionStorage.setItem(CART_KEY, JSON.stringify(state.cart)); } catch {}
+    try { const [box, key] = cartBox(); box.setItem(key, JSON.stringify(state.cart)); } catch {}
   }
 
   // ---- 유틸 ----
@@ -640,6 +645,7 @@
     try { e = JSON.parse(sessionStorage.getItem(EDIT_KEY) || "null"); } catch {}
     if (!e || e.id !== id || !window.Session || window.Session.preview) {
       history.replaceState(null, "", location.pathname);
+      if (KEEP) { state.cart = loadCart(); renderList(); renderCart(); }
       return;
     }
     editing = e;
@@ -673,7 +679,8 @@
     editing = null;
     try { sessionStorage.removeItem(EDIT_KEY); } catch {}
     history.replaceState(null, "", location.pathname);
-    state.cart = {}; saveCart(); renderList(); renderCart();
+    // 자동 로그인이면 고치기 전에 담아 둔 상품으로 돌아가요
+    state.cart = KEEP ? loadCart() : {}; saveCart(); renderList(); renderCart();
     $("#editBar").hidden = true;
     $("#saveDraft").hidden = false;
     $("#draftNote").hidden = false;
@@ -689,6 +696,7 @@
   });
 
   // ---- 임시 저장 불러오기 ----
+  if (KEEP) $("#draftNote").innerHTML = `담은 상품은 이 기기에 남아 있어요. 다른 기기에서도 이어서 고르려면 <b>임시 저장</b>을 눌러 주세요.`;
   const DRAFT_HINT = $("#draftNote").innerHTML;
   function showDraftNote(iso) {
     const t = iso ? new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
