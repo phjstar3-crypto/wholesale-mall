@@ -20,8 +20,8 @@
  *  - deleteOrder    : 발주 삭제 (숨긴 '삭제된 발주' 시트로 옮겨 둬요. 발주번호는 다시 쓰지 않아요)
  *  - setRate        : 등급별 제품 사입가 비율
  *  - setBest        : 상품 BEST 표시 켜기 / 끄기 (사장님 + 'BEST 선택'을 허용한 직원)
- *  - staffPerm      : 직원마다 'BEST 선택' 허용 켜기 / 끄기 (사장님만)
- *  - setMoq         : 상품별 최소 주문 수량('최소 수량' 탭) 바꾸기 (사장님만). 발주 · 수정 때 서버에서도 확인해요
+ *  - staffPerm      : 직원마다 'BEST 선택' · '최소 수량 변경' 허용 켜기 / 끄기 (사장님만)
+ *  - setMoq         : 상품별 최소 주문 수량('최소 수량' 탭) 바꾸기 (사장님 + '최소 수량 변경'을 허용한 직원). 발주 · 수정 때 서버에서도 확인해요
  *  - setLink        : 상품 자세히 보기 링크(스마트스토어) 넣기 / 고치기 / 지우기
  *  - setGrade / saveGrades : 거래처 등급 바꾸기 / 등급 목록('사입가 등급' 탭) 저장
  *  - sendStatement  : 거래명세서 발행 — PDF를 첨부해 메일 보내기 ('명세서 발송' 탭에 기록)
@@ -135,7 +135,7 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 // 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 · 채팅 답장 (거래처 관리 · 등급 · 삭제는 사장님만)
 const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
 // 사장님이 직원마다 켜 줄 수 있는 일 (action → 직원 정보의 허용 칸). 켜 주지 않으면 못 써요
-const STAFF_PERMS = { setBest: 'best' };
+const STAFF_PERMS = { setBest: 'best', setMoq: 'moq' };
 const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
 const STAFF_MAX = 5;
 let ACTION_ = '';         // 지금 요청의 action
@@ -143,7 +143,7 @@ let STAFF_ = null;        // 지금 요청한 직원 (사장님이면 null)
 
 function staffList_() { try { return JSON.parse(prop_('STAFF') || '[]'); } catch (e) { return []; } }
 function staffSave_(list) { PropertiesService.getScriptProperties().setProperty('STAFF', JSON.stringify(list)); }
-function staffPub_(s) { return { id: s.id, name: s.name || '', at: s.at || '', lastLogin: s.lastLogin || '', mustChange: !!s.mustChange, best: s.best === true }; }
+function staffPub_(s) { return { id: s.id, name: s.name || '', at: s.at || '', lastLogin: s.lastLogin || '', mustChange: !!s.mustChange, best: s.best === true, moq: s.moq === true }; }
 function staffFind_(id) { id = String(id || '').toLowerCase(); return staffList_().filter(function (s) { return s.id === id; })[0] || null; }
 function staffSession_(token) {
   const raw = token ? prop_('stok:' + token) : null;
@@ -197,15 +197,15 @@ function staffAdd_(id, name) {
     return { staff: list.map(staffPub_), password: pw };
   } finally { lock.releaseLock(); }
 }
-/** 사장님: 직원에게 'BEST 선택' 같은 일을 허용하거나 막기 (로그인해 있는 직원에게도 바로 적용돼요) */
+/** 사장님: 직원에게 'BEST 선택' · '최소 수량 변경' 같은 일을 허용하거나 막기 (로그인해 있는 직원에게도 바로 적용돼요) */
 function staffPerm_(id, perm, on) {
-  if (perm !== 'best') throw new Error('알 수 없는 권한이에요');
+  if (perm !== 'best' && perm !== 'moq') throw new Error('알 수 없는 권한이에요');
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const list = staffList_(), s = list.filter(function (x) { return x.id === String(id || '').toLowerCase(); })[0];
     if (!s) throw new Error('직원을 찾지 못했어요');
-    if (on) s.best = true; else delete s.best;
+    if (on) s[perm] = true; else delete s[perm];
     staffSave_(list);
     return list.map(staffPub_);
   } finally { lock.releaseLock(); }
@@ -547,7 +547,7 @@ function moq_() {
   });
   return (MOQ_ = out);
 }
-/** 사장님: 여러 상품의 최소 수량을 한 번에 바꾸기. n 을 비우면 '정하지 않음'(1개부터) */
+/** 사장님 · 허용받은 직원: 여러 상품의 최소 수량을 한 번에 바꾸기. n 을 비우면 '정하지 않음'(1개부터) */
 function setMoq_(skus, n) {
   const seen = {};
   const list = (Array.isArray(skus) ? skus : []).map(function (s) { return clean_(s, 60); }).filter(function (s) { if (!s || seen[s]) return false; seen[s] = 1; return true; });
