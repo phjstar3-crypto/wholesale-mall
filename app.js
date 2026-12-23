@@ -182,6 +182,7 @@
     d.innerHTML = `<form method="dialog" class="rate-card">
       <h2>최소 주문 수량</h2>
       <p class="rate-name"></p>
+      <p class="moq-now" hidden></p>
       <p class="rate-hint">거래처는 이 수량 이상으로만 주문할 수 있어요. 모든 등급 · 모든 나라 거래처에 똑같이 적용돼요.</p>
       <div class="rate-presets" role="group" aria-label="자주 쓰는 수량">
         ${[1, 3, 5, 10].map((n) => `<button type="button" data-p="${n}">${n}개</button>`).join("")}
@@ -198,14 +199,25 @@
     document.body.appendChild(d);
     return d;
   }
-  function editMoq(sku) {
-    const p = bySku.get(sku); if (!p) return;
-    const same = products.filter((x) => x.category === p.category);
+  // 카테고리의 모든 상품. 해외 나라로 미리보기 중이어도 그 나라에 안 보이는 상품까지 넣어요 (최소 수량은 모든 나라 공통이라)
+  function inCategory(cat) {
+    const all = (window.CATALOG_ALL || []).filter((x) => x[2] === cat && !discontinued.has(x[1])).map((x) => x[1]);
+    return [...new Set([...products.filter((x) => x.category === cat).map((x) => x.sku), ...all])];
+  }
+  // sku 를 주면 상품 하나(카테고리 모두로 넓힐 수 있음), 비우고 cat 을 주면 카테고리 전체
+  function editMoq(sku, cat) {
+    const p = sku ? bySku.get(sku) : null; if (!p && !cat) return;
+    const same = inCategory(p ? p.category : cat), hid = same.filter((s) => !bySku.has(s)).length;
+    const more = hid ? ` (지금 화면에 안 보이는 ${hid}종 포함)` : "";
+    const vals = [...new Set(same.map((s) => (MOQ[s] ? moqOf(s) : 0)))].sort((a, b) => a - b);
     const d = moqDialog(), inp = d.querySelector(".rate-input input"), all = d.querySelector(".moq-all input"), err = d.querySelector(".rate-err");
-    d.querySelector(".rate-name").textContent = p.name;
-    d.querySelector(".moq-all").hidden = same.length < 2;
-    d.querySelector(".moq-all span").textContent = `'${p.category}' 카테고리 ${same.length}종 모두 같은 수량으로`;
-    inp.value = MOQ[sku] ? moqOf(sku) : ""; all.checked = false; err.hidden = true;
+    d.querySelector("h2").textContent = p ? "최소 주문 수량" : "최소 주문 수량 일괄 변경";
+    d.querySelector(".rate-name").textContent = p ? p.name : `${cat} · ${same.length}종 모두${more}`;
+    d.querySelector(".moq-now").hidden = !!p;
+    d.querySelector(".moq-now").textContent = p ? "" : `지금: ${vals.map((v) => (v ? `${v}개` : "미정")).join(" · ")}${vals.length > 1 ? " (상품마다 달라요)" : ""}`;
+    d.querySelector(".moq-all").hidden = !p || same.length < 2;
+    d.querySelector(".moq-all span").textContent = p ? `'${p.category}' 카테고리 ${same.length}종 모두 같은 수량으로${more}` : "";
+    inp.value = p ? (MOQ[sku] ? moqOf(sku) : "") : vals.length === 1 && vals[0] ? vals[0] : ""; all.checked = !p; err.hidden = true;
     const sync = () => d.querySelectorAll(".rate-presets button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === inp.value)));
     sync();
     inp.oninput = sync;
@@ -218,7 +230,7 @@
       let key = "";
       try { key = sessionStorage.getItem("samyo-admin-key") || ""; } catch {}
       if (!key) { fail("관리자 로그인이 풀렸어요. 관리자 화면에서 다시 로그인해 주세요."); return; }
-      const skus = all.checked ? same.map((x) => x.sku) : [sku];
+      const skus = all.checked ? same : [sku];
       await busy(btn, "저장 중…", async () => {
         try {
           MOQ = (await window.OrderAPI.setMoq(skus, n, key)) || {};
@@ -227,7 +239,7 @@
           if (!products.some((x) => !MOQ[x.sku])) state.noMoq = false;
           renderChips(); renderList(); renderCart();
           d.close();
-          toast(skus.length > 1 ? `${skus.length}종의 최소 수량을 ${n}개로 바꿨어요` : `최소 수량을 ${n}개로 바꿨어요`);
+          toast(all.checked ? `${skus.length}종의 최소 수량을 ${n}개로 바꿨어요` : `최소 수량을 ${n}개로 바꿨어요`);
         } catch (x) { fail(/알 수 없는 요청/.test(x.message) ? "Apps Script를 새 버전으로 배포해야 써요" : x.message); }
       });
     };
@@ -396,7 +408,7 @@
       ? `<section class="group group-best"><h2>${bestBadge("group-best")}<span class="best-title">인기 상품</span><span class="muted">${bestItems.length}</span><span class="best-desc">판매량과 고객 만족도가 높은 상품을 추천해 드립니다</span></h2><div class="grid">${bestItems.map(cardHtml).join("")}</div></section>` : "";
     $("#productList").innerHTML = Object.keys(groups).length
       ? bestHtml + Object.entries(groups).map(([cat, items]) =>
-          `<section class="group"><h2>${esc(cat)}<span class="muted">${items.length}</span>${newCats.has(cat) ? newBadge("group-new") : ""}</h2><div class="grid">${items.map(cardHtml).join("")}</div></section>`
+          `<section class="group"><h2>${esc(cat)}<span class="muted">${items.length}</span>${newCats.has(cat) ? newBadge("group-new") : ""}${OWNER ? `<button type="button" class="moq moq-edit group-moq" data-moq-cat="${esc(cat)}" title="이 카테고리 상품의 최소 수량을 한 번에 바꾸기">최소 수량 일괄 변경<span aria-hidden="true">✎</span></button>` : ""}</h2><div class="grid">${items.map(cardHtml).join("")}</div></section>`
         ).join("")
       : window.SHOP_FOREIGN && !products.length
         ? `<p class="muted">지금 주문할 수 있는 상품을 준비하고 있어요.</p>`
@@ -576,6 +588,8 @@
     list.addEventListener("click", (e) => {
       const rb = ADMIN && e.target.closest("[data-rate]");
       if (rb) { editRate(rb.closest(".card").dataset.sku); return; }
+      const mc = OWNER && e.target.closest("[data-moq-cat]");
+      if (mc) { editMoq("", mc.dataset.moqCat); return; }
       const mq = OWNER && e.target.closest("[data-moq]");
       if (mq) { editMoq(mq.closest(".card").dataset.sku); return; }
       const bt = e.target.closest("[data-best-sku]");

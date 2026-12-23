@@ -199,6 +199,9 @@ button.moq-edit { border: 1px dashed #9dbad4; font-family: inherit; cursor: poin
 button.moq-edit span { margin-left: 3px; font-size: 9px; opacity: .7; }
 button.moq-edit:hover { background: #1e4d76; color: #fff; }
 button.moq-edit.none { background: #fff4e0; border-color: #e5b25a; color: #8a5200; }
+.group h2 .group-moq { margin: 0 0 0 6px; align-self: center; letter-spacing: 0; white-space: nowrap; padding: 4px 10px; font-size: 12px; }
+.rate-card .moq-now { font-size: 13px; font-weight: 600; color: #1e4d76; }
+.rate-card .moq-now[hidden] { display: none; }
 .moq-all { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
 .moq-all[hidden] { display: none; }
 .moq-all input { width: 16px; height: 16px; margin: 0; flex: none; }
@@ -531,6 +534,22 @@ dl.price .wholesale dd { margin-left: auto; }
   dl.price .wholesale { gap: 0 4px; }
   dl.price .wholesale dd { margin-left: 0; min-width: 0; }
 }
+
+/* 옆 카드와 줄 맞추기: 사진 · 카테고리 · 상품명 · 가격 · 최소 수량 · 수량 칸이 한 줄 안에서 같은 높이에서 시작해요.
+   어느 한 카드의 글이 두 줄이 되면 그 줄의 다른 카드도 같이 자리를 비워요 (예전 브라우저는 원래 모양 그대로) */
+@supports (grid-template-rows: subgrid) {
+  :is(#productList, .korea-list) .grid { grid-auto-rows: auto; row-gap: 0; }
+  :is(#productList, .korea-list) .card { display: grid; grid-row: span 6; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); margin-bottom: 12px; }
+  :is(#productList, .korea-list) .card .thumb { grid-row: 1; }
+  :is(#productList, .korea-list) .card .body { grid-row: 2 / span 4; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+  :is(#productList, .korea-list) .card .prefix { grid-row: 1; }
+  :is(#productList, .korea-list) .card .name { grid-row: 2; align-self: start; }
+  :is(#productList, .korea-list) .card .price { grid-row: 3; align-self: start; }
+  :is(#productList, .korea-list) .card .moq { grid-row: 4; align-self: start; }
+  :is(#productList, .korea-list) .card .qty { grid-row: 6; }
+  .korea-list .card .korea-can { grid-row: 3; justify-self: start; align-self: start; }
+}
+@supports (grid-template-rows: subgrid) { @media (max-width: 700px) { :is(#productList, .korea-list) .card { margin-bottom: 6px; } } }
 
 /* 폰: 주문 목록에서 상품명이 소비자가와 겹치지 않게 칸 너비를 줄이고 작은 사진은 숨겨요 */
 @media (max-width: 480px) {

@@ -239,6 +239,7 @@
     try { want = sessionStorage.getItem(COUNTRY_KEY) || ""; } catch {}
     window.PREVIEW_COUNTRY = "";
     if (!c) return c;
+    window.CATALOG_ALL = c.products;   // 나라로 거르기 전 전체 상품 (카테고리 최소 수량 일괄 변경용)
     const w = c.world || {}, home = (cs[0] || {}).name;
     if (!cs.slice(1).some((x) => x.name === want)) {   // 국내: 글로벌 없이 해외 국가만 고른 상품은 빼요
       const own = (sku) => { const x = w[sku]; return !x || !!x[0] || !x[1] || String(x[1]).split(",").some((t) => t.trim() === home); };
