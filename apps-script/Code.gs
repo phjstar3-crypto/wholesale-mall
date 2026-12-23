@@ -23,6 +23,7 @@
  *  - setLink        : 상품 자세히 보기 링크(스마트스토어) 넣기 / 고치기 / 지우기
  *  - setGrade / saveGrades : 거래처 등급 바꾸기 / 등급 목록('사입가 등급' 탭) 저장
  *  - sendStatement  : 거래명세서 발행 — PDF를 첨부해 메일 보내기 ('명세서 발송' 탭에 기록)
+ *  - sendInvoice    : 해외 인보이스 발행 ('인보이스 발송' 탭에 기록). invoiceInfo / saveInvoiceInfo : 우리 주소 · 입금 계좌 · 서명 (숨긴 '인보이스 설정' 탭)
  * 사입가는 거래처 등급의 비율(예: VIP 50%, 일반 60%)로 정해지고, 발주를 받을 때 서버에서 다시 계산해요.
  *
  * 스크립트 속성(프로젝트 설정 → 스크립트 속성)
@@ -104,6 +105,9 @@ function doPost(e) {
       case 'setAccount':    auth_(req.key); return json_({ ok: true, account: setAccount_(req.id, req.status) });
       case 'resetPassword': auth_(req.key); return json_({ ok: true, password: resetPassword_(req.id) });
       case 'sendStatement': auth_(req.key); return json_(Object.assign({ ok: true }, sendStatement_(req.mail)));
+      case 'invoiceInfo':   auth_(req.key); return json_({ ok: true, info: invoiceInfo_(), used: invoiceUsed_() });
+      case 'saveInvoiceInfo': auth_(req.key); return json_({ ok: true, info: saveInvoiceInfo_(req.info) });
+      case 'sendInvoice':   auth_(req.key); return json_(Object.assign({ ok: true }, sendInvoice_(req.mail)));
       default:             return json_({ ok: false, error: '알 수 없는 요청이에요' });
     }
   } catch (err) {
@@ -124,7 +128,7 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 // ---------- 직원 계정 (발주 처리만) ----------
 // 사장님은 관리자 키, 직원은 메일 + 비밀번호로 로그인해요. 직원이 로그인하면 'staff:토큰'을 관리자 키 자리에 써요.
 // 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 · 채팅 답장 (거래처 관리 · 등급 · 삭제는 사장님만)
-const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
+const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
 const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
 const STAFF_MAX = 5;
 let ACTION_ = '';         // 지금 요청의 action
@@ -675,29 +679,96 @@ function checkMail() {
 
 function sendStatement_(m) {
   m = m || {};
+  const r = mailPdf_(m, '거래명세서', '삼묘상점');
+  try {
+    sendSheet_().appendRow([new Date(), text_(clean_(m.company, 60)), text_(r.to), text_(r.cc), text_(r.subject), text_(clean_(m.shipDate, 20)),
+      Number(m.amount) || 0, text_((Array.isArray(m.orders) ? m.orders : []).slice(0, 50).join(', '))]);
+  } catch (err) {}
+  return { sentAt: new Date().toISOString(), to: r.to, from: r.from };
+}
+
+// ---------- 해외 인보이스 ----------
+// 계좌번호 · 서명은 누구나 볼 수 있는 GitHub 코드에 적지 않고 숨긴 '인보이스 설정' 탭에만 둬요 (A 항목 | B 값 | C 키)
+const INV_SHEET = '인보이스 설정', INV_LOG = '인보이스 발송';
+const INV_KEYS = [['sellerName', '회사 이름'], ['sellerAddr', '회사 주소'], ['sellerTel', '회사 전화'], ['sellerEmail', '회사 메일'], ['signer', '서명 이름'],
+  ['bankName', '은행 이름'], ['bankBranch', '은행 지점'], ['bankAddr', '은행 주소'], ['bankTel', '은행 전화'], ['swift', 'SWIFT 코드'], ['accName', '예금주'], ['accNo', '계좌번호'],
+  ['signature', '서명 그림 (수정하지 마세요)']];
+function invoiceInfo_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(INV_SHEET), out = {};
+  INV_KEYS.forEach(function (k) { out[k[0]] = ''; });
+  if (sh && sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
+    const k = String(r[2] || '').trim();
+    if (Object.prototype.hasOwnProperty.call(out, k)) out[k] = String(r[1] == null ? '' : r[1]);
+  });
+  return out;
+}
+/** 사장님만 (STAFF_OK 에 없어요). 서명 그림은 그대로 둬요 */
+function saveInvoiceInfo_(p) {
+  p = p || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = SpreadsheetApp.getActive(), now = invoiceInfo_();
+    let sh = ss.getSheetByName(INV_SHEET);
+    if (!sh) { sh = ss.insertSheet(INV_SHEET); sh.setFrozenRows(1); sh.hideSheet(); }
+    const rows = INV_KEYS.map(function (k) {
+      const v = k[0] === 'signature' || !(k[0] in p) ? now[k[0]] : clean_(p[k[0]], 300);
+      now[k[0]] = v;
+      return [k[1], long_(v), k[0]];
+    });
+    sh.getRange(1, 1, rows.length + 1, 3).setValues([['항목', '값', '키 (수정하지 마세요)']].concat(rows));
+    return now;
+  } finally { lock.releaseLock(); }
+}
+/** 이미 보낸 인보이스 번호 (최근 300건) */
+function invoiceUsed_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(INV_LOG);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const last = sh.getLastRow(), from = Math.max(2, last - 299);
+  return sh.getRange(from, 1, last - from + 1, 9).getValues().map(function (r) {
+    return { no: String(r[1]), orders: String(r[8]).split(/[,\s]+/).filter(Boolean) };
+  }).filter(function (x) { return x.no; });
+}
+function sendInvoice_(m) {
+  m = m || {};
+  const no = clean_(m.no, 40), orders = (Array.isArray(m.orders) ? m.orders : []).slice(0, 50).map(function (x) { return clean_(x, 40); });
+  if (!no) throw new Error('인보이스 번호를 넣어 주세요');
+  const mine = orders.slice().sort().join();
+  if (invoiceUsed_().some(function (u) { return u.no === no && u.orders.slice().sort().join() !== mine; })) throw new Error('이미 다른 발주에 쓴 인보이스 번호예요: ' + no);
+  const r = mailPdf_(m, 'Invoice', 'SAMMYO STORE');
+  let logged = true;
+  try {
+    const ss = SpreadsheetApp.getActive();
+    let sh = ss.getSheetByName(INV_LOG);
+    if (!sh) {
+      sh = ss.insertSheet(INV_LOG); sh.setFrozenRows(1);
+      sh.getRange(1, 1, 1, 9).setValues([['보낸 시각', '인보이스 번호', '업체', '받는 메일', '참조', '제목', '예상 발송일', '합계 금액 ($)', '발주번호']]);
+    }
+    sh.appendRow([new Date(), text_(no), text_(clean_(m.company, 60)), text_(r.to), text_(r.cc), text_(r.subject), text_(clean_(m.shipDate, 20)), Number(m.amount) || 0, text_(orders.join(', '))]);
+  } catch (err) { logged = false; }
+  return { sentAt: new Date().toISOString(), to: r.to, from: r.from, logged: logged };
+}
+
+/** PDF를 첨부해 메일 보내기 → { to, cc, subject, from } */
+function mailPdf_(m, what, sender) {
   const to = mails_(m.to, 5), cc = mails_(m.cc, 5);
   if (!to) throw new Error('받는 메일 주소를 넣어 주세요');
   const subject = clean_(m.subject, 200), body = String(m.body || '').slice(0, 10000);
   if (!subject || !body.trim()) throw new Error('제목과 내용을 넣어 주세요');
   const b64 = String(m.pdf || '');
-  if (!b64 || b64.length > 14e6) throw new Error('거래명세서 PDF를 만들지 못했어요');
-  const fname = (clean_(m.filename, 120).replace(/[\\/:*?"<>|]/g, '') || '거래명세서').replace(/\.pdf$/i, '') + '.pdf';
+  if (!b64 || b64.length > 14e6) throw new Error(what + ' PDF를 만들지 못했어요');
+  const fname = (clean_(m.filename, 120).replace(/[\\/:*?"<>|]/g, '') || what).replace(/\.pdf$/i, '') + '.pdf';
   const pdf = Utilities.newBlob(Utilities.base64Decode(b64), 'application/pdf', fname);
   if (MailApp.getRemainingDailyQuota() < 2 + (cc ? cc.split(',').length : 0)) throw new Error('오늘 보낼 수 있는 메일 수를 다 썼어요. 내일 다시 보내 주세요');
   // 보내는 주소: Gmail '다른 주소에서 메일 보내기'에 BRAND_FROM 이 등록돼 있으면 그 주소로, 아니면 이 계정으로 보내고 답장은 BRAND_FROM 으로 받아요
   // 사본: BRAND_FROM 메일함(다음)에도 남도록 숨은참조로 보내요
-  const opt = { name: clean_(m.fromName, 40) || '삼묘상점', attachments: [pdf], replyTo: BRAND_FROM, bcc: BRAND_FROM };
+  const opt = { name: clean_(m.fromName, 40) || sender, attachments: [pdf], replyTo: BRAND_FROM, bcc: BRAND_FROM };
   if (cc) opt.cc = cc;
   let alias = false;
   try { alias = GmailApp.getAliases().indexOf(BRAND_FROM) >= 0; } catch (err) {}
   if (alias) GmailApp.sendEmail(to, subject, body, Object.assign({ from: BRAND_FROM }, opt));
   else MailApp.sendEmail(to, subject, body, opt);
-  const from = alias ? BRAND_FROM : Session.getEffectiveUser().getEmail();
-  try {
-    sendSheet_().appendRow([new Date(), text_(clean_(m.company, 60)), text_(to), text_(cc), text_(subject), text_(clean_(m.shipDate, 20)),
-      Number(m.amount) || 0, text_((Array.isArray(m.orders) ? m.orders : []).slice(0, 50).join(', '))]);
-  } catch (err) {}
-  return { sentAt: new Date().toISOString(), to: to, from: from };
+  return { to: to, cc: cc, subject: subject, from: alias ? BRAND_FROM : Session.getEffectiveUser().getEmail() };
 }
 
 function goodUrl_(u) {
