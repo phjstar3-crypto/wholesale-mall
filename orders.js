@@ -16,9 +16,11 @@
   if (ADMIN) try { state.key = sessionStorage.getItem(KEY_STORE) || ""; localStorage.removeItem(KEY_STORE); } catch {}
   const STATUS_TEXT = { new: "접수됨 · 확인 전", confirmed: "확인 완료", shipped: "발송 완료" };
   const ROW_TEXT = { new: "확인 전", confirmed: "확인 완료", shipped: "발송 완료" };
-  const rowCls = (o) => (o.request ? "req" : ({ confirmed: "ok", shipped: "ship" })[o.status] || "new");
-  const rowText = (o) => (o.request ? "수정 요청" : ROW_TEXT[o.status] || ROW_TEXT.new);
+  const partial = (o) => window.Ships.partial(o);   // 나눠서 출고하는 중
+  const rowCls = (o) => (o.request ? "req" : partial(o) ? "ship" : ({ confirmed: "ok", shipped: "ship" })[o.status] || "new");
+  const rowText = (o) => (o.request ? "수정 요청" : partial(o) ? "일부 출고" : ROW_TEXT[o.status] || ROW_TEXT.new);
   const EDIT_KEY = "samyo-edit";
+  const drafts = new Map();   // 저장하기 전 출고 입력 { 발주번호: { n, isNew, rev, at, tracks, q } }
 
   function toast(msg) {
     const t = $("#toast");
@@ -144,21 +146,32 @@
     $("#detailEmpty").hidden = !!o;
     document.body.classList.toggle("has-sel", !!o);
     if (!o) return;
+    // 입력하는 사이 다른 사람이 출고를 등록했으면: 새 출고는 다음 차수로, 고치던 출고는 새 내용으로
+    const dr = drafts.get(o.id);
+    if (dr && dr.isNew) dr.n = (o.ships || []).length + 1;
+    else if (dr && !(o.ships || []).some((s) => s.n === dr.n && s.rev === dr.rev)) drafts.delete(o.id);
     const st = o.status || "new";
     const shipped = st === "shipped";
     const pill = $("#statusPill");
-    pill.textContent = STATUS_TEXT[st];
-    pill.className = `pill ${st === "new" ? "new" : shipped ? "ship" : "ok"}`;
+    const some = partial(o), sent = (o.ships || []).length;
+    pill.textContent = some ? "일부 출고" : STATUS_TEXT[st];
+    pill.className = `pill ${st === "new" ? "new" : shipped || some ? "ship" : "ok"}`;
     $("#confirmedAt").textContent = st !== "new" && o.confirmedAt
       ? `${D.whenLabel(o.confirmedAt)} 삼묘상점 ${shipped ? "발송" : "확인"}` : "";
     if (ADMIN) {
       const t = $("#toggleStatus");
-      t.hidden = shipped;
+      t.hidden = shipped || !!sent;
       t.textContent = st === "confirmed" ? "확인 취소" : "확인 완료로 표시";
       t.className = st === "confirmed" ? "" : "confirm";
-      $("#shipBtn").hidden = shipped;
-      $("#shipPreview").hidden = shipped;
-      $("#shipDone").hidden = !shipped;
+      // 예전처럼 한 번에 발송한 발주(출고 기록 없음)는 안내만, 나머지는 남은 수량이 있으면 더 출고할 수 있어요
+      const rest = window.Ships.leftSum(o), can = rest > 0 && !(shipped && !sent) && !drafts.has(o.id);
+      $("#shipBtn").hidden = !can;
+      $("#shipBtn").textContent = sent ? "남은 수량 모두 출고하기" : "한 번에 모두 출고하기";
+      $("#shipPart").hidden = !can;
+      $("#shipPart").textContent = `+ ${sent + 1}차 출고 등록`;
+      $("#shipPreview").hidden = !can;
+      $("#shipClose").hidden = !can || !sent || shipped;
+      $("#shipDone").hidden = !shipped || !!sent;
     } else {
       const e = $("#editBtn");
       e.hidden = shipped;
@@ -166,6 +179,7 @@
     }
     renderRequest(o);
     $("#doc").innerHTML = D.html(o);
+    window.Ships.decorate($("#doc"), o, ADMIN, drafts.get(o.id));
   }
 
   // 수정 요청 상자: 요청 중이면 바뀐 내용, 처리됐으면 결과
@@ -372,7 +386,7 @@
   on("#delBtn", "click", () => {
     const o = state.orders.find((x) => x.id === state.sel); if (!o) return;
     $("#delSummary").textContent = `${o.customer.company} · ${o.id} · ${o.totals.kinds}종 ${num(o.totals.qty)}개 · ${D.totalText(o)}`;
-    $("#delShipWarn").hidden = o.status !== "shipped";
+    $("#delShipWarn").hidden = o.status !== "shipped" && !(o.ships && o.ships.length);
     $("#delDialog").showModal();
   });
   on("#delCancel", "click", () => $("#delDialog").close());
@@ -412,14 +426,16 @@
   // ---- 발송 완료 · 출고 반영 (관리자) ----
   // 삼묘오피스 주소 뒤에 #ship-발주번호-SKU-수량-SKU-수량…(-m적용내용) 을 붙여 엽니다.
   // (삼묘오피스는 '#이름' 형태만 받을 수 있어서 영문·숫자·하이픈으로만 만들어요. 'SKU-' 머리말은 뺍니다.)
-  function shipLines(o) {
+  // 나눠서 출고하면 발주번호 뒤에 -r차수 가 붙고 그 차수의 수량만 들어가요 (모두 지운 차수는 -x → 재고를 되돌려요)
+  function shipLines(q) {
     const sum = new Map();
-    for (const g of o.groups || []) for (const l of g.lines || []) {
-      const code = String(l.sku || "").replace(/^SKU-/i, "").toUpperCase();
-      if (/^[A-Z0-9]{8}$/.test(code) && l.qty > 0) sum.set(code, (sum.get(code) || 0) + Number(l.qty));
+    for (const [sku, n] of Object.entries(q)) {
+      const code = String(sku || "").replace(/^SKU-/i, "").toUpperCase();
+      if (/^[A-Z0-9]{8}$/.test(code) && n > 0) sum.set(code, (sum.get(code) || 0) + Number(n));
     }
     return [...sum];
   }
+  const roundQty = (o, n) => { if (!n) return window.Ships.left({ groups: o.groups }); const s = (o.ships || []).find((x) => x.n === n); return s ? s.lines : {}; };
   // 입출고 기록 '적용 내용'에 들어갈 말: 업체명 · 배송지점 (· 오픈 물량 지점명)
   // 한글은 주소에 못 넣어서 UTF-8 바이트를 16진수로 바꿔 끝에 '-m…'로 붙여요
   function shipLabel(o) {
@@ -428,18 +444,20 @@
       .map((s) => String(s || "").trim()).filter(Boolean).join(" · ").slice(0, 60);
   }
   const hex = (s) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  function shipCode(o, view) {
+  const shipHead = (o, view, n) => `ship${view ? "v" : ""}-${String(o.id).replace(/[^0-9A-Za-z-]/g, "")}${n ? `-r${n}` : ""}-`;
+  function shipCode(o, view, n, qty) {
     const label = shipLabel(o);
-    return `ship${view ? "v" : ""}-${String(o.id).replace(/[^0-9A-Za-z-]/g, "")}-${shipLines(o).map(([s, q]) => `${s}-${q}`).join("-")}${label ? `-m${hex(label)}` : ""}`;
+    return `${shipHead(o, view, n)}${shipLines(qty).map(([s, q]) => `${s}-${q}`).join("-") || "x"}${label ? `-m${hex(label)}` : ""}`;
   }
   // claude.ai 는 약 128자보다 긴 #주소를 삼묘오피스에 넘겨주지 않아요.
   // 길면 출고 정보를 클립보드에 복사하고 짧은 주소(#ship-발주번호-p)로 열어, 삼묘오피스에서 붙여 넣게 해요.
   const HASH_MAX = 120;
   // view = true: 출고 후 미리보기 (#shipv-…) — 삼묘오피스가 재고만 보여 주고 반영하지 않아요
-  function openOffice(o, view) {
+  // n = 차수 (0 이면 예전처럼 발주 전체), qty = 보낼 수량 { SKU: 수량 }
+  function openOffice(o, view, n = 0, qty = roundQty(o, n)) {
     const base = String(window.ORDER_CONFIG.officeUrl || "").split("#")[0];
     if (!base) { toast("config.js 에 삼묘오피스 주소(officeUrl)를 넣어 주세요"); return null; }
-    const code = shipCode(o, view);
+    const code = shipCode(o, view, n, qty);
     if (code.length <= HASH_MAX) return window.open(`${base}#${code}`, "_blank", "noopener");
     // 새 탭을 열기 전에 복사해야 해요 (창이 바뀌면 복사가 막혀요)
     let copied;
@@ -448,7 +466,7 @@
       () => toast("출고 정보를 복사했어요. 삼묘오피스 창에서 Ctrl+V 로 붙여 넣어 주세요", 6000),
       () => showShipCode(code)
     );
-    return window.open(`${base}#ship${view ? "v" : ""}-${String(o.id).replace(/[^0-9A-Za-z-]/g, "")}-p`, "_blank", "noopener");
+    return window.open(`${base}#${shipHead(o, view, n)}p`, "_blank", "noopener");
   }
   // 자동 복사가 막혔을 때: 출고 정보를 보여 주고 직접 복사하게 해요
   function showShipCode(code) {
@@ -464,38 +482,135 @@
     const ta = d.querySelector("textarea"); ta.value = code;
     d.showModal(); ta.focus(); ta.select();
   }
-  on("#shipBtn", "click", () => {
-    const o = state.orders.find((x) => x.id === state.sel); if (!o) return;
-    const lines = shipLines(o);
-    $("#shipSummary").textContent = `${o.customer.company} · ${o.id} · ${lines.length}종 ${num(lines.reduce((a, [, q]) => a + q, 0))}개`;
+  // ---- 나눠서 출고: 주문서 오른쪽 칸에 입력 → 저장 → 삼묘오피스 재고 반영 ----
+  const cur = () => state.orders.find((x) => x.id === state.sel);
+  const today = () => D.dateKey(new Date().toISOString());
+  function startDraft(o, n, fill) {
+    const s = n && (o.ships || []).find((x) => x.n === n);
+    if (n && !s) return;
+    drafts.set(o.id, s
+      ? { n, isNew: false, rev: s.rev, at: s.at, tracks: s.tracks.length ? s.tracks.slice() : [""], q: Object.assign({}, s.lines) }
+      : { n: (o.ships || []).length + 1, isNew: true, at: today(), tracks: [""], q: {} });
+    if (fill) fillRest(o);
+    render();
+    const el = $("#doc .sx-scroll");
+    el.scrollLeft = el.scrollWidth;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    (s && !s.tracks.length ? $("#sxTracks input") : $("#doc input[data-sku]"))?.focus({ preventScroll: true });
+  }
+  function fillRest(o) {
+    const d = drafts.get(o.id), rest = window.Ships.left(o, d.n);
+    for (const k of Object.keys(rest)) if (rest[k] > 0) d.q[k] = String(rest[k]);
+  }
+  function merge(o, saved) { Object.keys(o).forEach((k) => delete o[k]); Object.assign(o, saved); }
+  function shipFail(err) {
+    if (/관리자 키|직원 로그인이 끝/.test(err.message)) { logout(true); openGate(err.message); }
+    else if (/알 수 없는 요청/.test(err.message)) toast("구글 시트(Apps Script)를 새 버전으로 배포해야 쓸 수 있어요");
+    else toast(err.message);
+  }
+  // 저장한 뒤: 재고에 반영할지 물어봐요 (누르는 순간 새 탭이 열려야 해서 창으로 한 번 더 받아요)
+  let stock = null;   // { o, n }
+  function askStock(o, n, title, qty) {
+    stock = { o, n };
+    $("#shipTitle").textContent = title;
+    $("#shipSummary").textContent = `${o.customer.company} · ${o.id}${qty ? ` · ${qty}` : ""}`;
     $("#shipDialog").showModal();
-  });
-  on("#shipCancel", "click", () => $("#shipDialog").close());
-  on("#shipOk", "click", async (e) => {
-    const o = state.orders.find((x) => x.id === state.sel); if (!o) return;
-    const btn = e.currentTarget;
-    openOffice(o); // 팝업 차단을 피하려고 클릭하는 순간 먼저 엽니다
+  }
+  const sameQty = (a, b) => { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every((x) => a[x] === b[x]); };
+  async function saveDraft(btn) {
+    const o = cur(), d = o && drafts.get(o.id); if (!d) return;
+    const r = window.Ships.sum($("#doc"), d);
+    if (r.bad || !r.qty) return;
+    if (!d.at) { toast("출고일을 골라 주세요"); $("#sxAt").focus(); return; }
+    const before = d.isNew ? {} : roundQty(o, d.n);
+    btn.disabled = true; btn.textContent = "저장하는 중…";
+    try {
+      const saved = await API.saveShip({ id: o.id, n: d.n, isNew: d.isNew, rev: d.rev, at: d.at, tracks: d.tracks.map((t) => t.trim()).filter(Boolean), lines: r.lines }, state.key);
+      drafts.delete(o.id);
+      merge(o, saved);
+      render();
+      if (sameQty(before, r.lines)) toast(`${d.n}차 출고 정보를 저장했어요`);
+      else askStock(o, d.n, `${d.n}차 출고를 저장했어요`, `${r.kinds}종 ${num(r.qty)}개`);
+    } catch (err) {
+      btn.disabled = false; btn.textContent = "저장하기";
+      shipFail(err);
+    }
+  }
+  async function removeDraft(btn) {
+    const o = cur(), d = o && drafts.get(o.id); if (!d || d.isNew) return;
+    if (!confirm(`${d.n}차 출고를 지울까요? 거래처 화면에서도 사라져요.`)) return;
     btn.disabled = true;
     try {
-      const saved = await API.setStatus(o.id, "shipped", state.key);
-      Object.assign(o, { status: saved.status, confirmedAt: saved.confirmedAt });
-      $("#shipDialog").close();
+      const saved = await API.removeShip(o.id, d.n, d.rev, state.key);
+      drafts.delete(o.id);
+      merge(o, saved);
       render();
-      toast("발송 완료로 표시했어요. 삼묘오피스에서 출고 반영을 눌러 주세요");
-    } catch (err) {
-      $("#shipDialog").close();
-      if (/관리자 키/.test(err.message)) { logout(true); openGate(err.message); }
-      else toast(err.message);
-    } finally { btn.disabled = false; }
+      askStock(o, d.n, `${d.n}차 출고를 지웠어요`, "이미 재고에 반영했다면 되돌려 주세요");
+    } catch (err) { btn.disabled = false; shipFail(err); }
+  }
+  if (ADMIN) {
+    const doc = $("#doc"), draft = () => drafts.get(state.sel);
+    doc.addEventListener("input", (e) => {
+      const d = draft(); if (!d) return;
+      if (e.target.id === "sxAt") d.at = e.target.value;
+      else if (e.target.dataset.tr) d.tracks[e.target.dataset.tr] = e.target.value;
+      else if (e.target.dataset.sku) window.Ships.sum(doc, d);
+    });
+    // 운송장 여러 줄을 붙여 넣으면 칸을 나눠요
+    doc.addEventListener("paste", (e) => {
+      const d = draft(), i = e.target.dataset && e.target.dataset.tr; if (!d || i == null) return;
+      const rows = e.clipboardData.getData("text").split(/\r?\n/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (rows.length < 2) return;
+      e.preventDefault();
+      d.tracks.splice(Number(i), 1, ...rows); d.tracks = d.tracks.slice(0, 30);
+      $("#sxTracks").innerHTML = window.Ships.tracksIn(d);
+    });
+    doc.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !e.target.dataset || !e.target.dataset.sku) return;
+      e.preventDefault();
+      const all = [...doc.querySelectorAll("input[data-sku]")], nx = all[all.indexOf(e.target) + 1];
+      if (nx) { nx.focus(); nx.select(); }
+    });
+    doc.addEventListener("click", (e) => {
+      const b = e.target.closest("button"), o = cur(), d = draft(); if (!b || !o) return;
+      if (b.dataset.shipEdit) startDraft(o, Number(b.dataset.shipEdit));
+      else if (b.dataset.shipStock) openOffice(o, false, Number(b.dataset.shipStock));
+      else if (!d) return;
+      else if (b.id === "sxFill") { fillRest(o); for (const i of doc.querySelectorAll("input[data-sku]")) i.value = d.q[i.dataset.sku] || ""; window.Ships.sum(doc, d); }
+      else if (b.id === "sxAddTr") {
+        if (d.tracks.length >= 30) { toast("운송장은 30개까지 넣을 수 있어요"); return; }
+        // 택배사 이름은 앞 칸 것을 이어서 넣어 줘요
+        const m = /^([^\d]+?)\s+[\dA-Za-z-]*\d/.exec(d.tracks[d.tracks.length - 1] || "");
+        d.tracks.push(m ? `${m[1]} ` : "");
+        $("#sxTracks").innerHTML = window.Ships.tracksIn(d);
+        const all = document.querySelectorAll("#sxTracks input"), el = all[all.length - 1];
+        el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+      }
+      else if (b.id === "sxCancel") { drafts.delete(o.id); render(); }
+      else if (b.id === "sxSave") saveDraft(b);
+      else if (b.id === "sxDel") removeDraft(b);
+    });
+    window.addEventListener("beforeunload", (e) => { if ([...drafts.values()].some((d) => Object.keys(d.q).length || d.tracks.some((t) => t.trim()))) e.preventDefault(); });
+  }
+  on("#shipPart", "click", () => { const o = cur(); if (o) startDraft(o); });
+  on("#shipBtn", "click", () => { const o = cur(); if (o) startDraft(o, 0, true); });
+  on("#shipCancel", "click", () => $("#shipDialog").close());
+  on("#shipOk", "click", () => { $("#shipDialog").close(); if (stock) openOffice(stock.o, false, stock.n); });
+  on("#shipClose", "click", async (e) => {
+    const o = cur(), btn = e.currentTarget; if (!o) return;
+    if (!confirm(`남은 ${num(window.Ships.leftSum(o))}개는 보내지 않고 발송 완료로 끝낼까요?`)) return;
+    btn.disabled = true;
+    try { merge(o, await API.setStatus(o.id, "shipped", state.key, true)); render(); toast("발송 완료로 표시했어요"); }
+    catch (err) { shipFail(err); }
+    finally { btn.disabled = false; }
   });
   on("#shipPreview", "click", () => {
-    const o = state.orders.find((x) => x.id === state.sel); if (!o) return;
-    if (!shipLines(o).length) { toast("재고현황판 SKU가 있는 상품이 없어요"); return; }
-    openOffice(o, true);
+    const o = cur(); if (!o) return;
+    const rest = window.Ships.left(o);
+    if (!shipLines(rest).length) { toast("재고현황판 SKU가 있는 상품이 없어요"); return; }
+    openOffice(o, true, (o.ships || []).length ? o.ships.length + 1 : 0, rest);
   });
-  on("#shipAgain", "click", () => {
-    const o = state.orders.find((x) => x.id === state.sel); if (o) openOffice(o);
-  });
+  on("#shipAgain", "click", () => { const o = cur(); if (o) openOffice(o); });
 
   on("#saveXlsx", "click", async (e) => {
     const o = state.orders.find((x) => x.id === state.sel); if (!o) return;

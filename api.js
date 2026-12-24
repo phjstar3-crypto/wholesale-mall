@@ -83,7 +83,10 @@
     async staffRemove(id, key) { return (await call("staffRemove", { id, key })).staff; },
     async adminOrders(key) { return (await call("adminOrders", { key })).orders; },
     /** status = "new" | "confirmed" | "shipped" */
-    async setStatus(id, status, key) { return (await call("status", { id, status, key })).order; },
+    async setStatus(id, status, key, close) { return (await call("status", { id, status, key, close: !!close })).order; },
+    /** 나눠서 출고 등록 · 수정 { id, n(차수), isNew, rev, at, tracks[], lines{SKU: 수량} } → 바뀐 발주 */
+    async saveShip(ship, key) { return (await call("saveShip", { ...ship, key })).order; },
+    async removeShip(id, n, rev, key) { return (await call("removeShip", { id, n, rev, key })).order; },
     /** 수정 요청 반영(accept=true) / 거절 */
     async resolveRequest(id, accept, key) { return (await call("resolveRequest", { id, accept, key })).order; },
     /** 발주 삭제 (구글 시트의 숨긴 '삭제된 발주' 시트로 옮겨져요) */
