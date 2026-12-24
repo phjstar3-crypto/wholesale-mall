@@ -21,7 +21,9 @@
     return q;
   }
   const leftSum = (o) => sumOf(left(o));
-  const partial = (o) => !!(o.ships && o.ships.length) && o.status !== "shipped";
+  const any = (o) => (o.ships || []).some((s) => sumOf(s.lines) > 0);   // 하나라도 나갔는지 (모두 0으로 고친 출고는 빼고)
+  const partial = (o) => any(o) && o.status !== "shipped";
+  const offHtml = (s) => (sumOf(s.lines) > 0 ? "" : '<em class="sx-off">출고 취소</em>');
 
   // "로젠택배 405-2135-4223" → 택배사와 번호를 나눠서 번호가 중간에 끊기지 않게
   const trackText = (t) => { const m = /^(\D+?)\s+(\d[\dA-Za-z-]*)$/.exec(t); return m ? `<span>${esc(m[1])}</span> <span class="n">${esc(m[2])}</span>` : `<span>${esc(t)}</span>`; };
@@ -51,7 +53,7 @@
     table.tHead.rows[0].insertAdjacentHTML("beforeend", cols.map((c) => `<th class="${cls(c)}">${
       c.d ? `<b>${c.d.n}차 출고</b><label>출고일<input type="date" id="sxAt" value="${esc(c.d.at)}"></label><div class="sx-in" id="sxTracks">${tracksIn(c.d)}</div><button type="button" id="sxFill">남은 수량 모두 넣기</button>`
       : c.rest ? "<b>남은 수량</b>"
-      : `<b>${c.s.n}차 출고</b><time>${day(c.s.at)}</time>${trackHtml(c.s)}${actHtml(c.s, admin)}`}</th>`).join(""));
+      : `<b>${c.s.n}차 출고</b>${offHtml(c.s)}<time>${day(c.s.at)}</time>${trackHtml(c.s)}${actHtml(c.s, admin)}`}</th>`).join(""));
 
     const seen = new Set();
     let gi = 0;
@@ -113,7 +115,7 @@
     const name = {};
     for (const g of o.groups) for (const l of g.lines) name[l.sku] = l.name;
     const list = (l) => `<details><summary>상품 보기</summary><ul>${Object.keys(l).filter((k) => l[k] > 0).map((k) => `<li><span>${esc(name[k] || k)}</span><b>${num(l[k])}</b></li>`).join("")}</ul></details>`;
-    return `<section class="sx-cards no-print">${o.ships.map((s) => `<div><h4>${s.n}차 출고<time>${day(s.at)}</time><small>${kinds(s.lines)}종 ${num(sumOf(s.lines))}개</small></h4>${trackHtml(s)}${list(s.lines)}${actHtml(s, admin)}</div>`).join("")}${
+    return `<section class="sx-cards no-print">${o.ships.map((s) => `<div><h4>${s.n}차 출고<time>${day(s.at)}</time>${offHtml(s) || `<small>${kinds(s.lines)}종 ${num(sumOf(s.lines))}개</small>`}</h4>${trackHtml(s)}${offHtml(s) ? "" : list(s.lines)}${actHtml(s, admin)}</div>`).join("")}${
       rest ? `<div class="rs"><h4>남은 수량<small>${kinds(rest)}종 ${num(sumOf(rest))}개</small></h4>${list(rest)}</div>` : ""}</section>`;
   }
 
@@ -129,9 +131,9 @@
     }
     const r = { lines, kinds: kinds(lines), qty: sumOf(lines), bad };
     const s = root.querySelector("#sxSum"), f = root.querySelector("#sxFoot"), ok = root.querySelector("#sxSave");
-    if (s) { s.textContent = bad ? `남은 수량보다 많거나 숫자가 아닌 칸이 ${bad}개 있어요` : r.qty ? `${r.kinds}종 ${num(r.qty)}개` : "출고할 수량을 넣어 주세요"; s.className = bad ? "bad" : ""; }
+    if (s) { s.textContent = bad ? `남은 수량보다 많거나 숫자가 아닌 칸이 ${bad}개 있어요` : r.qty ? `${r.kinds}종 ${num(r.qty)}개` : d.isNew ? "출고할 수량을 넣어 주세요" : "모두 0개예요 · 저장하면 이 출고가 취소돼요"; s.className = bad ? "bad" : ""; }
     if (f) f.textContent = r.qty ? num(r.qty) : "";
-    if (ok) ok.disabled = !!bad || !r.qty;
+    if (ok) ok.disabled = !!bad || (!r.qty && d.isNew);
     return r;
   }
 
@@ -142,5 +144,5 @@
     navigator.clipboard.writeText((m ? m[0] : t).trim()).then(() => window.toast("운송장 번호를 복사했어요"), () => window.toast("복사하지 못했어요"));
   });
 
-  window.Ships = { decorate, left, leftSum, partial, sum, tracksIn, splitTrack, joinTrack, cleanTracks, CARRIERS };
+  window.Ships = { decorate, left, leftSum, any, partial, sum, tracksIn, splitTrack, joinTrack, cleanTracks, CARRIERS };
 })();

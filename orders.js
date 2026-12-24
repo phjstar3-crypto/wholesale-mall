@@ -170,7 +170,7 @@
       $("#shipPart").hidden = !can;
       $("#shipPart").textContent = `+ ${sent + 1}차 출고 등록`;
       $("#shipPreview").hidden = !can;
-      $("#shipClose").hidden = !can || !sent || shipped;
+      $("#shipClose").hidden = !can || !window.Ships.any(o) || shipped;
       $("#shipDone").hidden = !shipped || !!sent;
     } else {
       const e = $("#editBtn");
@@ -521,7 +521,7 @@
   async function saveDraft(btn) {
     const o = cur(), d = o && drafts.get(o.id); if (!d) return;
     const r = window.Ships.sum($("#doc"), d);
-    if (r.bad || !r.qty) return;
+    if (r.bad || (!r.qty && d.isNew)) return;   // 고칠 때는 모두 0(출고 취소)도 돼요
     if (!d.at) { toast("출고일을 골라 주세요"); $("#sxAt").focus(); return; }
     const before = d.isNew ? {} : roundQty(o, d.n);
     btn.disabled = true; btn.textContent = "저장하는 중…";
@@ -531,6 +531,7 @@
       merge(o, saved);
       render();
       if (sameQty(before, r.lines)) toast(`${d.n}차 출고 정보를 저장했어요`);
+      else if (!r.qty) askStock(o, d.n, `${d.n}차 출고를 0개로 바꿨어요`, "이미 재고에 반영했다면 되돌려 주세요");
       else askStock(o, d.n, `${d.n}차 출고를 저장했어요`, `${r.kinds}종 ${num(r.qty)}개`);
     } catch (err) {
       btn.disabled = false; btn.textContent = "저장하기";
