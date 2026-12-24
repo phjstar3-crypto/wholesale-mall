@@ -750,3 +750,12 @@ body.staff-mode [data-owner-only] { display: none !important; }
 .doc-table:not(.stmt-table) tfoot td.a { white-space: nowrap; }
 @media (min-width: 701px) { .doc-table:not(.stmt-table) col.c-a { width: 118px; } .doc-table.has-sx:not(.stmt-table) col.c-a { width: 112px; } .doc-table:not(.stmt-table) tfoot td.a, .doc-table:not(.stmt-table) tfoot td.a:last-child { font-size: 16px; padding-left: 0; } }
 @media (max-width: 700px) { .doc-table:not(.stmt-table):not(.drafting) col.c-a { width: 90px; } .doc-table:not(.stmt-table):not(.drafting) tfoot td.a, .doc-table:not(.stmt-table):not(.drafting) tfoot td.a:last-child { font-size: 13px; padding-left: 0; padding-right: 2px; } }
+/* 수량만 보이는 주문서 (사입가를 숨긴 거래처): 4번째 칸이 수량이에요 */
+.doc-table.qty-only col.c-q { width: 90px; }
+.doc-table.qty-only tfoot td.q:last-child { font-size: 18px; }
+@media (max-width: 700px) {
+  .doc-table.qty-only col.c-q { width: 64px; }
+  .doc-table.qty-only th:nth-child(4) { font-size: 12px; padding: 9px 4px; }
+  .doc-table.qty-only tfoot td.q:last-child { font-size: 15px; }
+}
+@media (min-width: 701px) { .doc-table.qty-only.has-sx col.c-q { width: 64px; } }

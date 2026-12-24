@@ -456,19 +456,20 @@
     return [...map.values()];
   }
 
+  const doneTotal = (o) => (o.hidden ? "" : ` · ${window.OrderDoc.totalText(o)}`);   // 사입가를 숨긴 거래처에는 금액 없이
   function renderCart() {
     const v = FX ? window.OrderDoc.view({ fx: FX, groups: cartGroups(cartLines()), totals: {} }) : null;
     const lines = v ? v.groups.flatMap((g) => g.lines) : cartLines();
     const groups = v ? v.groups : cartGroups(lines);
-    const noR = !!FX, cols = 6 - (HIDE ? 1 : 0) - (noR ? 1 : 0);   // 해외: 소비자가 칸 없음
+    const noR = !!FX || HIDE, cols = HIDE ? 3 : 6 - (noR ? 1 : 0);   // 해외: 소비자가 칸 없음 · 사입가 숨김: 상품명 · 수량만
     const totalQty = lines.reduce((a, l) => a + l.qty, 0);
     const totalAmt = v ? v.totals.amount : lines.reduce((a, l) => a + l.amount, 0);
     const hasAsk = lines.some((l) => !l.price);
     const num = (n) => (!n ? "문의" : FX ? cash(n) : n.toLocaleString("ko-KR"));
     $("#cartItems").innerHTML = lines.length
       ? `<table class="ct">
-          <colgroup><col>${noR ? "" : `<col class="c-r">`}${HIDE ? "" : `<col class="c-w">`}<col class="c-q"><col class="c-a"><col class="c-x"></colgroup>
-          <thead><tr><th>상품명</th>${noR ? "" : "<th>소비자가</th>"}${HIDE ? "" : "<th>사입가</th>"}<th>수량</th><th>합계</th><th></th></tr></thead>
+          <colgroup><col>${noR ? "" : `<col class="c-r">`}${HIDE ? "" : `<col class="c-w">`}<col class="c-q">${HIDE ? "" : `<col class="c-a">`}<col class="c-x"></colgroup>
+          <thead><tr><th>상품명</th>${noR ? "" : "<th>소비자가</th>"}${HIDE ? "" : "<th>사입가</th>"}<th>수량</th>${HIDE ? "" : "<th>합계</th>"}<th></th></tr></thead>
           ${groups.map((g) => `
             <tbody class="gap"><tr><td colspan="${cols}"></td></tr></tbody>
             <tbody class="grp">
@@ -482,20 +483,20 @@
                 ${noR ? "" : `<td class="r">${num(l.retail)}</td>`}
                 ${HIDE ? "" : `<td class="w">${num(l.price)}</td>`}
                 <td class="q">${l.qty}</td>
-                <td class="a">${l.price ? num(l.amount) : "문의"}</td>
+                ${HIDE ? "" : `<td class="a">${l.price ? num(l.amount) : "문의"}</td>`}
                 <td><button type="button" class="x" aria-label="${esc(l.name)} 삭제">✕</button></td>
               </tr>`;
             }).join("")}
-            <tr class="sub"><td colspan="${cols - 3}">${esc(g.category)} 소계</td><td class="q">${g.qty}</td><td class="a">${num(g.amount)}</td><td></td></tr>
+            <tr class="sub"><td colspan="${HIDE ? 1 : cols - 3}">${esc(g.category)} 소계</td><td class="q">${g.qty}</td>${HIDE ? "" : `<td class="a">${num(g.amount)}</td>`}<td></td></tr>
             </tbody>
           `).join("")}
         </table>
-        <p class="unit">금액 단위: ${FX ? "달러 ($)" : "원"} · 수량 단위: 개</p>`
+        <p class="unit">${HIDE ? "" : `금액 단위: ${FX ? "달러 ($)" : "원"} · `}수량 단위: 개</p>`
       : `<p class="empty">주문할 상품의 수량을 입력해 주세요</p>`;
     $("#totalLines").textContent = `${lines.length}종 / ${totalQty}개`;
     $("#retailTotal").textContent = won(lines.reduce((a, l) => a + l.retail * l.qty, 0));
     if (noR) $("#retailTotal").parentElement.style.display = "none";
-    $("#totalAmount").textContent = cash(totalAmt) + (hasAsk ? " + 문의" : "");
+    $("#totalAmount").textContent = HIDE ? `${totalQty.toLocaleString("ko-KR")}개` : cash(totalAmt) + (hasAsk ? " + 문의" : "");
     $("#fabCount").textContent = totalQty;
     const min = FX ? 0 : CFG.minOrderAmount || 0;   // 최소 주문 금액(원)은 국내 거래처만
     const notice = $("#minNotice");
@@ -675,7 +676,7 @@
         try {
           const { mode, order } = await busy(ev.currentTarget, "보내는 중…", () => window.OrderAPI.editOrder(editing.id, current));
           $("#doneTitle").textContent = mode === "edited" ? "발주를 수정했어요" : "수정 요청을 보냈어요";
-          $("#doneText").innerHTML = `발주번호 <b>${esc(order.id)}</b><br>${order.totals.kinds}종 ${order.totals.qty.toLocaleString("ko-KR")}개 · ${window.OrderDoc.totalText(order)}`
+          $("#doneText").innerHTML = `발주번호 <b>${esc(order.id)}</b><br>${order.totals.kinds}종 ${order.totals.qty.toLocaleString("ko-KR")}개${doneTotal(order)}`
             + (mode === "edited" ? "" : `<br><small>삼묘상점이 확인하고 반영하면 발주 내역에서 바뀐 주문서를 볼 수 있어요.</small>`);
           $("#doneView").href = `orders.html#${encodeURIComponent(order.id)}`;
           showReview(false);
@@ -689,7 +690,7 @@
         const saved = await busy(ev.currentTarget, "발주하는 중…", () => window.OrderAPI.submitOrder(current));
         current = saved;
         $("#doneTitle").textContent = "발주가 접수됐어요";
-        $("#doneText").innerHTML = `발주번호 <b>${esc(saved.id)}</b><br>${esc(saved.customer.company)} · ${saved.totals.kinds}종 ${saved.totals.qty.toLocaleString("ko-KR")}개 · ${window.OrderDoc.totalText(saved)}`;
+        $("#doneText").innerHTML = `발주번호 <b>${esc(saved.id)}</b><br>${esc(saved.customer.company)} · ${saved.totals.kinds}종 ${saved.totals.qty.toLocaleString("ko-KR")}개${doneTotal(saved)}`;
         $("#doneView").href = `orders.html#${encodeURIComponent(saved.id)}`;
         showReview(false);
         state.cart = {}; saveCart(); renderList(); renderCart();
@@ -844,7 +845,7 @@
   if (window.I18N) window.I18N.title(TITLE); else document.title = TITLE;
   $("#shopTitle").textContent = TITLE;
   $("#updatedAt").textContent = window.PRODUCTS_UPDATED_AT || "-";
-  $("#amountLabel").textContent = FX || RATE < 1 ? "총 합계 (사입가)" : "총 합계";
+  $("#amountLabel").textContent = HIDE ? "총 수량" : FX || RATE < 1 ? "총 합계 (사입가)" : "총 합계";
   renderChips(); renderList(); renderCart(); bind();
   startEdit();
   if (!editing) {

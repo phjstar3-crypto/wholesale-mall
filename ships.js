@@ -42,8 +42,10 @@
     if (more && !d) cols.push({ rest: true });
 
     const ths = table.querySelectorAll("thead th"), n0 = ths.length, cg = table.querySelector("colgroup"), cs = cg.children;
-    ths[ths.length - 3].classList.add("w"); ths[ths.length - 1].classList.add("a");
-    cs[cs.length - 3].classList.add("w"); cs[cs.length - 1].classList.add("a");
+    if (!o.hidden) {   // 사입가를 숨긴 거래처 주문서에는 금액 칸이 없어요
+      ths[ths.length - 3].classList.add("w"); ths[ths.length - 1].classList.add("a");
+      cs[cs.length - 3].classList.add("w"); cs[cs.length - 1].classList.add("a");
+    }
     const cls = (c) => `sx ${c.d ? "dr" : c.rest ? "rs" : "sh"}`;
     cg.insertAdjacentHTML("beforeend", cols.map((c) => `<col class="${cls(c)}">`).join(""));
     // 머리글 위에 한 줄: 왼쪽은 안내, 오른쪽은 차수 · 출고일 · 운송장
@@ -81,7 +83,7 @@
     // 표가 넓어지면 옆으로 밀어서 봐요
     const extra = cols.reduce((a, c) => a + (c.d ? 176 : c.rest ? 72 : 110), 0);
     table.classList.add("has-sx"); if (d) table.classList.add("drafting");
-    table.style.setProperty("--sx-w", `${(o.fx > 0 ? 520 : 584) + extra}px`);
+    table.style.setProperty("--sx-w", `${(o.hidden ? 420 : o.fx > 0 ? 520 : 584) + extra}px`);
     doc.style.setProperty("--sx-max", `${900 + extra}px`); doc.classList.add("has-sx");
     const box = document.createElement("div"); box.className = "sx-scroll";
     table.before(box); box.append(table);

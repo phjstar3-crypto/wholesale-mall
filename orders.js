@@ -94,6 +94,7 @@
 
   // 하루 합계: 관리자는 원화로 모두 더하고(해외 발주는 원화 사입가), 해외 회원은 달러로
   function sumText(items) {
+    if (!ADMIN && items.every((o) => o.hidden)) return `${num(items.reduce((a, o) => a + (o.totals.qty || 0), 0))}개`;   // 사입가를 숨긴 거래처
     const krw = (l) => l.reduce((a, o) => a + (o.totals.amount || 0), 0);
     const us = ADMIN ? [] : items.filter((o) => o.fx > 0);
     if (!us.length) return won(krw(items));
@@ -119,7 +120,7 @@
           ${items.map((o) => `
             <button type="button" class="row${state.pick ? (state.pick.has(o.id) ? " picked" : "") : state.sel === o.id ? " on" : ""}" data-id="${esc(o.id)}"${state.pick ? ` aria-pressed="${state.pick.has(o.id)}"` : ""}>
               ${state.pick ? `<span class="pick-box" aria-hidden="true"></span>` : `<span class="dot ${rowCls(o)}" aria-hidden="true"></span>`}
-              <span class="who"><b>${esc(ADMIN ? o.customer.company : o.id)}</b><small>${D.timeLabel(o.createdAt)}${ADMIN ? ` · ${esc(o.id)}` : ""} · ${o.totals.kinds}종 ${num(o.totals.qty)}개</small></span>
+              <span class="who"><b>${esc(ADMIN ? o.customer.company : o.id)}</b><small>${D.timeLabel(o.createdAt)}${ADMIN ? ` · ${esc(o.id)}` : ""} · ${o.totals.kinds}종${o.hidden ? "" : ` ${num(o.totals.qty)}개`}</small></span>
               <span class="amt"><b>${D.totalText(o)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
             </button>`).join("")}
         </section>`).join("")
