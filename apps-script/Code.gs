@@ -16,7 +16,7 @@
  * 관리자 (ADMIN_KEY 필요)
  *  - createAccount / updateAccount : 거래처 미리 등록(임시 비밀번호) / 정보 고치기
  *  - auth, adminOrders, adminData(주문 화면 미리보기), status(확인 전/확인 완료/발송 완료), accounts, setAccount(승인/정지), resetPassword
- *  - saveShip / removeShip : 나눠서 출고 등록 · 수정 / 마지막 출고 지우기 ('출고 기록' 탭, 직원도 가능)
+ *  - saveShip / removeShip : 나눠서 출고 등록 · 수정 / 출고 취소(기록까지 지우기) ('출고 기록' 탭, 직원도 가능)
  *  - resolveRequest : 거래처의 수정 요청 반영 / 거절
  *  - deleteOrder    : 발주 삭제 (숨긴 '삭제된 발주' 시트로 옮겨 둬요. 발주번호는 다시 쓰지 않아요)
  *  - setRate        : 등급별 제품 사입가 비율
@@ -1659,15 +1659,15 @@ function saveShip_(req) {
     return settle_(sh, r, wasFull || noneShipped_(id));
   } finally { lock.releaseLock(); }
 }
-/** 잘못 등록한 출고 지우기: 차수가 밀리지 않게 마지막 출고만 */
+/** 출고 취소: 기록을 아예 지워요. 재고 기록이 차수로 맞춰져 있어서 다른 차수의 번호는 바꾸지 않아요 */
 function removeShip_(id, n, rev) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const sh = sheet_(), r = findRow_(id), cur = r && toOrder_(r);
     if (!cur) throw new Error('발주를 찾지 못했어요');
-    const list = ships_()[String(cur.id)] || [], s = list[list.length - 1];
-    if (!s || s.n !== Number(n)) throw new Error('마지막 출고만 지울 수 있어요');
+    const list = ships_()[String(cur.id)] || [], s = list.filter(function (x) { return x.n === Number(n); })[0];
+    if (!s) throw new Error('이미 취소한 출고예요. 새로고침해 주세요');
     if (s.rev !== String(rev || '')) throw new Error('다른 사람이 먼저 출고를 고쳤어요. 새로고침한 뒤 다시 해 주세요');
     const wasFull = allShipped_(cur, list);
     shipSheet_().deleteRow(s.row);
