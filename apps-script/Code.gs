@@ -1606,6 +1606,10 @@ function allShipped_(o, list) {
   const want = orderQty_(o), sent = shippedQty_(list);
   return list.length > 0 && Object.keys(want).every(function (k) { return (sent[k] || 0) >= want[k]; });
 }
+function noneShipped_(id) {
+  const sent = shippedQty_(ships_()[String(id)] || []);
+  return !Object.keys(sent).some(function (k) { return sent[k] > 0; });
+}
 /** 발주 수량을 이미 출고한 수량보다 적게 바꾸지 못하게 */
 function checkShipped_(id, order) {
   const want = orderQty_(order), sent = shippedQty_(ships_()[String(id)] || []);
@@ -1642,7 +1646,8 @@ function saveShip_(req) {
       if (q + (sent[k] || 0) > want[k]) throw new Error('주문 수량보다 많이 출고할 수 없어요 (' + clean_(k, 30) + ')');
       lines[k] = q; kinds++; qty += q;
     });
-    if (!kinds) throw new Error('출고할 수량을 한 상품이라도 넣어 주세요');
+    // 잘못 나간 출고는 모두 0으로 고칠 수 있어요 (차수는 남고 수량만 0). 새 출고는 한 상품이라도 있어야 해요
+    if (!kinds && !old) throw new Error('출고할 수량을 한 상품이라도 넣어 주세요');
     const wasFull = allShipped_(cur, list), now = new Date();
     const row = [text_(id), n, text_(at), text_(tracks.join('\n')), kinds, qty, text_(cur.customer && cur.customer.company), now,
       text_(STAFF_ ? STAFF_.name || STAFF_.id : '사장님'), long_(JSON.stringify({ rev: Utilities.getUuid().slice(0, 8), lines: lines }))];
@@ -1650,7 +1655,8 @@ function saveShip_(req) {
     if (old) ss.getRange(old.row, 1, 1, row.length).setValues([row]); else ss.appendRow(row);
     SpreadsheetApp.flush();
     SHIPS_ = null;
-    return settle_(sh, r, wasFull);
+    // 나간 것이 하나도 없게 됐으면 (남은 수량 없이 끝낸 발주도) 다시 확인 완료로
+    return settle_(sh, r, wasFull || noneShipped_(id));
   } finally { lock.releaseLock(); }
 }
 /** 잘못 등록한 출고 지우기: 차수가 밀리지 않게 마지막 출고만 */
@@ -1668,7 +1674,7 @@ function removeShip_(id, n, rev) {
     SpreadsheetApp.flush();
     SHIPS_ = null;
     // 하나 남은 출고를 지우면 (남은 수량 없이 끝낸 발주도) 다시 확인 완료로
-    return settle_(sh, r, wasFull || list.length === 1);
+    return settle_(sh, r, wasFull || noneShipped_(cur.id));
   } finally { lock.releaseLock(); }
 }
 
