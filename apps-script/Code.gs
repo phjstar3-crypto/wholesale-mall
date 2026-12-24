@@ -16,6 +16,7 @@
  * 관리자 (ADMIN_KEY 필요)
  *  - createAccount / updateAccount : 거래처 미리 등록(임시 비밀번호) / 정보 고치기
  *  - auth, adminOrders, adminData(주문 화면 미리보기), status(확인 전/확인 완료/발송 완료), accounts, setAccount(승인/정지), resetPassword
+ *  - saveShip / removeShip : 나눠서 출고 등록 · 수정 / 마지막 출고 지우기 ('출고 기록' 탭, 직원도 가능)
  *  - resolveRequest : 거래처의 수정 요청 반영 / 거절
  *  - deleteOrder    : 발주 삭제 (숨긴 '삭제된 발주' 시트로 옮겨 둬요. 발주번호는 다시 쓰지 않아요)
  *  - setRate        : 등급별 제품 사입가 비율
@@ -56,7 +57,7 @@ const TZ = 'Asia/Seoul';
 
 // ---------- 입구 ----------
 function doPost(e) {
-  GRADES_ = null; NAMES_ = null; MOQ_ = null;
+  GRADES_ = null; NAMES_ = null; MOQ_ = null; SHIPS_ = null;
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: '잘못된 요청이에요' }); }
   ACTION_ = String((req && req.action) || ''); STAFF_ = null;
@@ -67,7 +68,7 @@ function doPost(e) {
       case 'me':       { const a = seen_(session_(req.token)); return json_(Object.assign({ ok: true, account: pub_(a) }, shop_(a))); }
       case 'logout':   PropertiesService.getScriptProperties().deleteProperty('tok:' + String(req.token || '')); return json_({ ok: true });
       case 'order':    { const a = seen_(session_(req.token)); return json_({ ok: true, order: maskOrder_(a, saveOrder_(a, req.order)) }); }
-      case 'myOrders': { const a = session_(req.token); return json_({ ok: true, orders: listOrders_().filter(function (o) { return o.accountId === a.id; }).map(function (o) { return maskOrder_(a, o); }) }); }
+      case 'myOrders': { const a = session_(req.token); return json_({ ok: true, orders: listOrders_().filter(function (o) { return o.accountId === a.id; }).map(function (o) { return maskOrder_(a, withShips_(o, false)); }) }); }
       case 'editOrder': { const a = session_(req.token), r = editOrder_(a, req.id, req.order); if (r && r.order) r.order = maskOrder_(a, r.order); return json_(Object.assign({ ok: true }, r)); }
       case 'saveDraft': return json_({ ok: true, savedAt: saveDraft_(session_(req.token), req.draft) });
       case 'getDraft':  return json_({ ok: true, draft: getDraft_(session_(req.token)) });
@@ -92,10 +93,12 @@ function doPost(e) {
       case 'staffReset':    auth_(req.key); return json_({ ok: true, password: staffReset_(req.id) });
       case 'staffRemove':   auth_(req.key); staffRemove_(req.id); return json_({ ok: true, staff: staffList_().map(staffPub_) });
       case 'staffPerm':     auth_(req.key); return json_({ ok: true, staff: staffPerm_(req.id, req.perm, req.on === true) });
-      case 'adminOrders':   auth_(req.key); return json_({ ok: true, orders: listOrders_() });
+      case 'adminOrders':   auth_(req.key); return json_({ ok: true, orders: listOrders_().map(function (o) { return withShips_(o, true); }) });
       case 'adminData':     auth_(req.key); return json_({ ok: true, dataKey: dataKey_(), catalog: catalog_('', true), pricing: adminPricing_(), staff: STAFF_ ? staffPub_(STAFF_) : null });   // 관리자 미리보기용 상품 열쇠
-      case 'status':        auth_(req.key); return json_({ ok: true, order: setStatus_(req.id, req.status) });
-      case 'resolveRequest': auth_(req.key); return json_({ ok: true, order: resolveRequest_(req.id, !!req.accept) });
+      case 'status':        auth_(req.key); return json_({ ok: true, order: withShips_(setStatus_(req.id, req.status, req.close === true), true) });
+      case 'saveShip':      auth_(req.key); return json_({ ok: true, order: withShips_(saveShip_(req), true) });
+      case 'removeShip':    auth_(req.key); return json_({ ok: true, order: withShips_(removeShip_(req.id, req.n, req.rev), true) });
+      case 'resolveRequest': auth_(req.key); return json_({ ok: true, order: withShips_(resolveRequest_(req.id, !!req.accept), true) });
       case 'deleteOrder':   auth_(req.key); deleteOrder_(req.id); return json_({ ok: true });
       case 'setRate':       auth_(req.key); return json_({ ok: true, rates: setRate_(req.sku, req.rate, req.grade) });
       case 'setBest':       auth_(req.key); return json_({ ok: true, best: setBest_(req.sku, req.on) });
@@ -133,7 +136,7 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 // ---------- 직원 계정 (발주 처리만) ----------
 // 사장님은 관리자 키, 직원은 메일 + 비밀번호로 로그인해요. 직원이 로그인하면 'staff:토큰'을 관리자 키 자리에 써요.
 // 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 · 채팅 답장 (거래처 관리 · 등급 · 삭제는 사장님만)
-const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'resolveRequest', 'sendStatement', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
+const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'saveShip', 'removeShip', 'resolveRequest', 'sendStatement', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
 // 사장님이 직원마다 켜 줄 수 있는 일 (action → 직원 정보의 허용 칸). 켜 주지 않으면 못 써요
 const STAFF_PERMS = { setBest: 'best', setMoq: 'moq' };
 const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
@@ -1505,6 +1508,7 @@ function rows_() {
 function toOrder_(r) {
   let o;
   try { o = JSON.parse(r.values[COL.json - 1]); } catch (e) { return null; }
+  delete o.ships;   // 출고 기록은 '출고 기록' 탭에서만 읽어요
   // 시트에서 '상태'를 직접 고쳐도 반영되게 시트 값을 우선합니다
   const label = String(r.values[COL.status - 1]);
   o.status = label === STATUS_LABEL.shipped ? 'shipped' : label === STATUS_LABEL.confirmed ? 'confirmed' : 'new';
@@ -1518,11 +1522,21 @@ function listOrders_() {
   return rows_().map(toOrder_).filter(Boolean);
 }
 
-function setStatus_(id, status) {
+function setStatus_(id, status, close) {
   if (!STATUS_LABEL[status]) throw new Error('알 수 없는 상태예요');
-  const sh = sheet_();
-  const r = rows_().filter(function (x) { return String(x.values[COL.id - 1]) === String(id); })[0];
-  if (!r) throw new Error('발주를 찾지 못했어요');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = findRow_(id);
+    if (!r) throw new Error('발주를 찾지 못했어요');
+    const list = ships_()[String(id)] || [];
+    if (list.length && status === 'new') throw new Error('출고를 등록한 발주는 확인 전으로 되돌릴 수 없어요');
+    // 나눠서 출고하는 발주를 남은 수량이 있는 채로 끝내는 건 화면에서 한 번 더 확인했을 때만
+    if (list.length && status === 'shipped' && !close && !allShipped_(toOrder_(r), list)) throw new Error('아직 남은 수량이 있어요. 화면을 새로고침한 뒤 다시 해 주세요');
+    return writeStatus_(sheet_(), r, status);
+  } finally { lock.releaseLock(); }
+}
+function writeStatus_(sh, r, status) {
   const at = status === 'new' ? '' : new Date();   // 확인·발송한 시각
   sh.getRange(r.row, COL.status).setValue(STATUS_LABEL[status]);
   sh.getRange(r.row, COL.confirmedAt).setValue(at);
@@ -1530,6 +1544,132 @@ function setStatus_(id, status) {
   r.values[COL.status - 1] = STATUS_LABEL[status];
   r.values[COL.confirmedAt - 1] = at;
   return toOrder_(r);
+}
+
+// ---------- 나눠서 출고 (1차 · 2차 …) ----------
+// '출고 기록' 탭 한 줄 = 출고 한 번. 출고일 · 운송장은 시트에서 직접 고쳐도 화면에 보여요 (운송장은 한 줄에 하나).
+// 재고는 삼묘오피스가 차수마다 따로 빼요 (입출고 기록 키 ext:발주번호/차수|SKU).
+const SHIP_SHEET = '출고 기록';
+const SHIP_HEADERS = ['발주번호', '차수', '출고일', '운송장 번호', '종 수', '수량', '업체명', '등록일시', '등록한 사람', '출고 데이터 (수정하지 마세요)'];
+let SHIPS_ = null;
+function shipSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(SHIP_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SHIP_SHEET);
+    sh.getRange(1, 1, 1, SHIP_HEADERS.length).setValues([SHIP_HEADERS]).setFontWeight('bold').setBackground('#1E4D76').setFontColor('#FFFFFF');
+    sh.setFrozenRows(1);
+    sh.setColumnWidths(1, SHIP_HEADERS.length, 100);
+    sh.setColumnWidth(4, 200);
+    sh.getRange('H:H').setNumberFormat('yyyy-mm-dd hh:mm');
+  }
+  return sh;
+}
+/** { 발주번호: [{ n(차수), at(출고일), tracks[], lines{SKU: 수량}, by, rev, row }] } */
+function ships_() {
+  if (SHIPS_) return SHIPS_;
+  const out = {}, sh = book_().getSheetByName(SHIP_SHEET), last = sh ? sh.getLastRow() : 0;
+  if (last > 1) sh.getRange(2, 1, last - 1, SHIP_HEADERS.length).getValues().forEach(function (v, i) {
+    const id = String(v[0] || '').trim(), n = Number(v[1]);
+    let d; try { d = JSON.parse(v[9]); } catch (e) { return; }
+    if (!id || !(n >= 1) || !d || !d.lines) return;
+    (out[id] = out[id] || []).push({
+      n: n, at: v[2] instanceof Date ? Utilities.formatDate(v[2], TZ, 'yyyy-MM-dd') : String(v[2] || ''),
+      tracks: String(v[3] || '').split('\n').map(function (t) { return t.trim(); }).filter(Boolean),
+      lines: d.lines, by: String(v[8] || ''), rev: String(d.rev || ''), row: i + 2,
+    });
+  });
+  Object.keys(out).forEach(function (k) { out[k].sort(function (a, b) { return a.n - b.n; }); });
+  return (SHIPS_ = out);
+}
+/** 주문에 출고 기록을 붙여요 (등록한 사람은 관리자 화면에만) */
+function withShips_(o, admin) {
+  const list = o && ships_()[String(o.id)];
+  if (!list || !list.length) return o;
+  return Object.assign({}, o, { ships: list.map(function (s) {
+    const x = { n: s.n, at: s.at, tracks: s.tracks, lines: s.lines };
+    if (admin) { x.by = s.by; x.rev = s.rev; }
+    return x;
+  }) });
+}
+function orderQty_(o) {
+  const q = {};
+  ((o && o.groups) || []).forEach(function (g) { ((g && g.lines) || []).forEach(function (l) { q[l.sku] = (q[l.sku] || 0) + (Number(l.qty) || 0); }); });
+  return q;
+}
+function shippedQty_(list, skip) {
+  const q = {};
+  list.forEach(function (s) { if (s.n !== skip) Object.keys(s.lines).forEach(function (k) { q[k] = (q[k] || 0) + (Number(s.lines[k]) || 0); }); });
+  return q;
+}
+function allShipped_(o, list) {
+  const want = orderQty_(o), sent = shippedQty_(list);
+  return list.length > 0 && Object.keys(want).every(function (k) { return (sent[k] || 0) >= want[k]; });
+}
+/** 발주 수량을 이미 출고한 수량보다 적게 바꾸지 못하게 */
+function checkShipped_(id, order) {
+  const want = orderQty_(order), sent = shippedQty_(ships_()[String(id)] || []);
+  if (Object.keys(sent).some(function (k) { return sent[k] > (want[k] || 0); })) throw new Error('이미 출고한 수량보다 적게 바꿀 수 없어요');
+}
+/** 모두 나가면 '발송 완료', 다 나갔던 발주를 줄이면 다시 '확인 완료' */
+function settle_(sh, r, wasFull) {
+  const o = toOrder_(r), full = allShipped_(o, ships_()[String(o.id)] || []);
+  if (full && o.status !== 'shipped') return writeStatus_(sh, r, 'shipped');
+  if (!full && ((wasFull && o.status === 'shipped') || o.status === 'new')) return writeStatus_(sh, r, 'confirmed');
+  return o;
+}
+function saveShip_(req) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_(), r = findRow_(req.id), cur = r && toOrder_(r);
+    if (!cur) throw new Error('발주를 찾지 못했어요');
+    const id = String(cur.id), list = ships_()[id] || [], n = Number(req.n);
+    if (cur.status === 'shipped' && !list.length) throw new Error('이미 한 번에 발송 완료한 발주예요');
+    const old = list.filter(function (s) { return s.n === n; })[0];
+    const next = list.length ? list[list.length - 1].n + 1 : 1;
+    if (req.isNew ? n !== next : !old || old.rev !== String(req.rev || '')) throw new Error('다른 사람이 먼저 출고를 고쳤어요. 새로고침한 뒤 다시 해 주세요');
+    const at = String(req.at || '');
+    if (!/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(at)) throw new Error('출고일을 골라 주세요');
+    const tracks = (Array.isArray(req.tracks) ? req.tracks : []).map(function (t) { return clean_(String(t == null ? '' : t).replace(/\s+/g, ' '), 60); }).filter(Boolean);
+    if (tracks.length > 30) throw new Error('운송장은 30개까지 넣을 수 있어요');
+    const want = orderQty_(cur), sent = shippedQty_(list, n), lines = {};
+    let kinds = 0, qty = 0;
+    Object.keys(req.lines || {}).forEach(function (k) {
+      const q = Number(req.lines[k]);
+      if (q === 0) return;
+      if (!(Number.isInteger(q) && q > 0) || !Object.prototype.hasOwnProperty.call(want, k)) throw new Error('출고 수량을 다시 확인해 주세요 (' + clean_(k, 30) + ')');
+      if (q + (sent[k] || 0) > want[k]) throw new Error('주문 수량보다 많이 출고할 수 없어요 (' + clean_(k, 30) + ')');
+      lines[k] = q; kinds++; qty += q;
+    });
+    if (!kinds) throw new Error('출고할 수량을 한 상품이라도 넣어 주세요');
+    const wasFull = allShipped_(cur, list), now = new Date();
+    const row = [text_(id), n, text_(at), text_(tracks.join('\n')), kinds, qty, text_(cur.customer && cur.customer.company), now,
+      text_(STAFF_ ? STAFF_.name || STAFF_.id : '사장님'), long_(JSON.stringify({ rev: Utilities.getUuid().slice(0, 8), lines: lines }))];
+    const ss = shipSheet_();
+    if (old) ss.getRange(old.row, 1, 1, row.length).setValues([row]); else ss.appendRow(row);
+    SpreadsheetApp.flush();
+    SHIPS_ = null;
+    return settle_(sh, r, wasFull);
+  } finally { lock.releaseLock(); }
+}
+/** 잘못 등록한 출고 지우기: 차수가 밀리지 않게 마지막 출고만 */
+function removeShip_(id, n, rev) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_(), r = findRow_(id), cur = r && toOrder_(r);
+    if (!cur) throw new Error('발주를 찾지 못했어요');
+    const list = ships_()[String(cur.id)] || [], s = list[list.length - 1];
+    if (!s || s.n !== Number(n)) throw new Error('마지막 출고만 지울 수 있어요');
+    if (s.rev !== String(rev || '')) throw new Error('다른 사람이 먼저 출고를 고쳤어요. 새로고침한 뒤 다시 해 주세요');
+    const wasFull = allShipped_(cur, list);
+    shipSheet_().deleteRow(s.row);
+    SpreadsheetApp.flush();
+    SHIPS_ = null;
+    // 하나 남은 출고를 지우면 (남은 수량 없이 끝낸 발주도) 다시 확인 완료로
+    return settle_(sh, r, wasFull || list.length === 1);
+  } finally { lock.releaseLock(); }
 }
 
 // ---------- 발주 삭제 (숨긴 '삭제된 발주' 시트로 옮겨요) ----------
@@ -1597,6 +1737,7 @@ function editOrder_(acc, id, order) {
     if (!cur || cur.accountId !== acc.id) throw new Error('발주를 찾지 못했어요');
     if (cur.status === 'shipped') throw new Error('이미 발송된 발주는 고칠 수 없어요. 삼묘상점에 문의해 주세요');
     checkMoq_(order, [cur, cur.request]);
+    checkShipped_(id, order);
     const now = new Date();
     if (cur.status === 'new') {
       const o = withContent_(cur, order, acc.company);
@@ -1625,6 +1766,7 @@ function resolveRequest_(id, accept) {
     const now = new Date();
     let o;
     if (accept) {
+      checkShipped_(id, cur.request);
       o = withContent_(cur, cur.request, cur.customer.company);
       o.editedAt = now.toISOString();
       o.editCount = (Number(cur.editCount) || 0) + 1;
@@ -1633,6 +1775,8 @@ function resolveRequest_(id, accept) {
     }
     o.requestResult = { result: accept ? 'accepted' : 'rejected', at: now.toISOString(), requestedAt: cur.request.at };
     delete o.request;
-    return writeOrder_(sh, r, o, (accept ? '요청 반영 ' : '요청 거절 ') + stamp_(now));
+    const wasFull = allShipped_(cur, ships_()[String(id)] || []);
+    const saved = writeOrder_(sh, r, o, (accept ? '요청 반영 ' : '요청 거절 ') + stamp_(now));
+    return accept && ships_()[String(id)] ? settle_(sh, r, wasFull) : saved;
   } finally { lock.releaseLock(); }
 }
