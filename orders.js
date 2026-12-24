@@ -485,12 +485,13 @@
   // ---- 나눠서 출고: 주문서 오른쪽 칸에 입력 → 저장 → 삼묘오피스 재고 반영 ----
   const cur = () => state.orders.find((x) => x.id === state.sel);
   const today = () => D.dateKey(new Date().toISOString());
+  const NEW_TRACK = `${window.Ships.CARRIERS[0]} `;
   function startDraft(o, n, fill) {
     const s = n && (o.ships || []).find((x) => x.n === n);
     if (n && !s) return;
     drafts.set(o.id, s
-      ? { n, isNew: false, rev: s.rev, at: s.at, tracks: s.tracks.length ? s.tracks.slice() : [""], q: Object.assign({}, s.lines) }
-      : { n: (o.ships || []).length + 1, isNew: true, at: today(), tracks: [""], q: {} });
+      ? { n, isNew: false, rev: s.rev, at: s.at, tracks: s.tracks.length ? s.tracks.slice() : [NEW_TRACK], q: Object.assign({}, s.lines) }
+      : { n: (o.ships || []).length + 1, isNew: true, at: today(), tracks: [NEW_TRACK], q: {} });
     if (fill) fillRest(o);
     render();
     const el = $("#doc .sx-scroll");
@@ -525,7 +526,7 @@
     const before = d.isNew ? {} : roundQty(o, d.n);
     btn.disabled = true; btn.textContent = "저장하는 중…";
     try {
-      const saved = await API.saveShip({ id: o.id, n: d.n, isNew: d.isNew, rev: d.rev, at: d.at, tracks: d.tracks.map((t) => t.trim()).filter(Boolean), lines: r.lines }, state.key);
+      const saved = await API.saveShip({ id: o.id, n: d.n, isNew: d.isNew, rev: d.rev, at: d.at, tracks: window.Ships.cleanTracks(d.tracks), lines: r.lines }, state.key);
       drafts.delete(o.id);
       merge(o, saved);
       render();
@@ -553,16 +554,22 @@
     doc.addEventListener("input", (e) => {
       const d = draft(); if (!d) return;
       if (e.target.id === "sxAt") d.at = e.target.value;
-      else if (e.target.dataset.tr) d.tracks[e.target.dataset.tr] = e.target.value;
+      else if (e.target.dataset.tr || e.target.dataset.tc) {
+        const S = window.Ships, i = e.target.dataset.tr || e.target.dataset.tc, box = e.target.closest(".sx-trk"), sel = box.querySelector("select"), no = box.querySelector("input");
+        if (e.target === sel) { const s = S.splitTrack(no.value); if (S.CARRIERS.includes(s.c)) no.value = s.no; no.placeholder = sel.value === "우체국택배" ? "번호 13자리" : "405-2135-4223"; }
+        d.tracks[i] = S.joinTrack(sel.value, no.value);
+        if (e.target === no) sel.value = S.splitTrack(d.tracks[i]).c || sel.value;   // 번호 칸에 '우체국 123…'처럼 적어도 택배사가 따라가요
+      }
       else if (e.target.dataset.sku) window.Ships.sum(doc, d);
     });
     // 운송장 여러 줄을 붙여 넣으면 칸을 나눠요
     doc.addEventListener("paste", (e) => {
       const d = draft(), i = e.target.dataset && e.target.dataset.tr; if (!d || i == null) return;
       const rows = e.clipboardData.getData("text").split(/\r?\n/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
-      if (rows.length < 2) return;
+      const S = window.Ships, c = S.splitTrack(d.tracks[i]).c;
+      if (rows.length < 2 && !S.splitTrack(rows[0]).c) return;
       e.preventDefault();
-      d.tracks.splice(Number(i), 1, ...rows); d.tracks = d.tracks.slice(0, 30);
+      d.tracks.splice(Number(i), 1, ...rows.map((t) => (S.splitTrack(t).c ? t : S.joinTrack(c, t)))); d.tracks = d.tracks.slice(0, 30);
       $("#sxTracks").innerHTML = window.Ships.tracksIn(d);
     });
     doc.addEventListener("keydown", (e) => {
@@ -579,18 +586,18 @@
       else if (b.id === "sxFill") { fillRest(o); for (const i of doc.querySelectorAll("input[data-sku]")) i.value = d.q[i.dataset.sku] || ""; window.Ships.sum(doc, d); }
       else if (b.id === "sxAddTr") {
         if (d.tracks.length >= 30) { toast("운송장은 30개까지 넣을 수 있어요"); return; }
-        // 택배사 이름은 앞 칸 것을 이어서 넣어 줘요
-        const m = /^([^\d]+?)\s+[\dA-Za-z-]*\d/.exec(d.tracks[d.tracks.length - 1] || "");
-        d.tracks.push(m ? `${m[1]} ` : "");
+        // 택배사는 앞 칸에서 고른 것을 이어서 골라 줘요
+        const c = window.Ships.splitTrack(d.tracks[d.tracks.length - 1]).c;
+        d.tracks.push(window.Ships.CARRIERS.includes(c) ? `${c} ` : NEW_TRACK);
         $("#sxTracks").innerHTML = window.Ships.tracksIn(d);
         const all = document.querySelectorAll("#sxTracks input"), el = all[all.length - 1];
-        el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+        el.focus();
       }
       else if (b.id === "sxCancel") { drafts.delete(o.id); render(); }
       else if (b.id === "sxSave") saveDraft(b);
       else if (b.id === "sxDel") removeDraft(b);
     });
-    window.addEventListener("beforeunload", (e) => { if ([...drafts.values()].some((d) => Object.keys(d.q).length || d.tracks.some((t) => t.trim()))) e.preventDefault(); });
+    window.addEventListener("beforeunload", (e) => { if ([...drafts.values()].some((d) => Object.keys(d.q).length || window.Ships.cleanTracks(d.tracks).length)) e.preventDefault(); });
   }
   on("#shipPart", "click", () => { const o = cur(); if (o) startDraft(o); });
   on("#shipBtn", "click", () => { const o = cur(); if (o) startDraft(o, 0, true); });

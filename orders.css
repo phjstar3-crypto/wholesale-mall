@@ -739,3 +739,8 @@ body.staff-mode [data-owner-only] { display: none !important; }
 @media (min-width: 1001px) { .doc-table.has-sx col.c-no { width: 32px; } .doc-table.has-sx col.c-sku { width: 104px; } .doc-table.has-sx col.c-n { width: 64px; } .doc-table.has-sx col.c-a { width: 84px; } }
 @media (max-width: 700px) { .dr #sxAt { font-size: 14px; padding: 0 6px; } .doc-table.drafting col.dr { width: 160px; } }
 @media (min-width: 1001px) { .doc-table.has-sx td.sku { padding-left: 4px; padding-right: 2px; } }
+.sx-trk { border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+.sx-trk:focus-within { border-color: #1e4d76; box-shadow: 0 0 0 2px #dbe7f2; }
+.sx-trk select { display: block; width: 100%; height: 30px; box-sizing: border-box; border: 0; border-bottom: 1px solid var(--line); background: #f8fafc; padding: 0 4px; font: inherit; font-size: 12px; font-weight: 600; color: #1e4d76; outline: none; cursor: pointer; }
+.dr .sx-trk input, .dr .sx-trk input:focus { border: 0; border-radius: 0; box-shadow: none; }
+@media (max-width: 700px) { .sx-trk select { height: 40px; font-size: 16px; } }

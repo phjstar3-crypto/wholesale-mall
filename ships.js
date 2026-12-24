@@ -91,7 +91,22 @@
   }
   const add = (tr, cells) => tr.insertAdjacentHTML("beforeend", cells.join(""));
 
-  const tracksIn = (d) => `<span>운송장 (박스마다 하나씩)</span>${d.tracks.map((t, i) => `<input type="text" data-tr="${i}" maxlength="60" value="${esc(t)}" placeholder="로젠택배 405-2135-4223" aria-label="운송장 ${i + 1}" autocomplete="off">`).join("")}<button type="button" id="sxAddTr">+ 운송장 추가</button>`;
+  // 운송장은 "택배사 번호" 한 줄로 저장하고, 입력할 때만 택배사 고르기와 번호 칸으로 나눠요. 택배사를 늘리려면 여기에 더하면 돼요
+  const CARRIERS = ["로젠택배", "우체국택배"];
+  function splitTrack(t) {
+    t = String(t || "").replace(/^\s+/, "");
+    for (const c of CARRIERS) { const m = new RegExp(`^${c.replace("택배", "")}(?:택배)?(?=[\\s\\d:]|$)[\\s:]*(.*)$`).exec(t); if (m) return { c, no: m[1] }; }
+    const m = /^(\D*[^\d\s-])\s+(\d.*)$/.exec(t);   // 예전에 직접 적은 다른 택배사
+    return m ? { c: m[1], no: m[2] } : { c: "", no: t };
+  }
+  const known = (t) => CARRIERS.includes(splitTrack(t).c);
+  const joinTrack = (c, no) => (known(no) ? no : c ? `${c} ${no}` : no);
+  /** 저장할 모양으로: 번호가 없는 칸은 빼요 */
+  const cleanTracks = (list) => list.map((t) => { const s = splitTrack(t), no = s.no.trim(); return no ? (s.c ? `${s.c} ${no}` : no) : ""; }).filter(Boolean);
+  const tracksIn = (d) => `<span>운송장 (박스마다 하나씩)</span>${d.tracks.map((t, i) => {
+    const s = splitTrack(t), opts = CARRIERS.includes(s.c) ? CARRIERS : [s.c].concat(CARRIERS);
+    return `<div class="sx-trk"><select data-tc="${i}" aria-label="운송장 ${i + 1} 택배사">${opts.map((c) => `<option value="${esc(c)}"${c === s.c ? " selected" : ""}>${esc(c || "택배사 선택")}</option>`).join("")}</select><input type="text" data-tr="${i}" maxlength="45" value="${esc(s.no)}" placeholder="${s.c === "우체국택배" ? "번호 13자리" : "405-2135-4223"}" aria-label="운송장 ${i + 1} 번호" autocomplete="off"></div>`;
+  }).join("")}<button type="button" id="sxAddTr">+ 운송장 추가</button>`;
 
   // 휴대폰용 상자
   function cards(o, admin, rest) {
@@ -127,5 +142,5 @@
     navigator.clipboard.writeText((m ? m[0] : t).trim()).then(() => window.toast("운송장 번호를 복사했어요"), () => window.toast("복사하지 못했어요"));
   });
 
-  window.Ships = { decorate, left, leftSum, partial, sum, tracksIn };
+  window.Ships = { decorate, left, leftSum, partial, sum, tracksIn, splitTrack, joinTrack, cleanTracks, CARRIERS };
 })();
