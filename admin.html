@@ -7,7 +7,7 @@
   <title>삼묘상점 관리자</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="style.css?v=20261223c" />
-  <link rel="stylesheet" href="orders.css?v=20261224c" />
+  <link rel="stylesheet" href="orders.css?v=20261224d" />
 </head>
 <body class="admin-page" data-mode="admin">
   <header class="topbar no-print">
@@ -116,10 +116,22 @@
     <form class="gate-card" method="dialog">
       <h2 id="shipTitle">출고를 저장했어요</h2>
       <p class="muted" id="shipSummary"></p>
-      <p class="muted">이제 <b>삼묘오피스 재고</b>에도 반영해 주세요. 새 탭에서 수량을 확인하고 <b>출고 반영</b>을 누르면 이번 출고만큼만 재고가 바뀌어요. 상품이 많으면 출고 정보가 복사되니 삼묘오피스 창에서 <b>Ctrl+V</b>로 붙여 넣어 주세요. 같은 출고는 두 번 빠지지 않아요.</p>
+      <p class="muted" id="shipHelp">이제 <b>삼묘오피스 재고</b>에도 반영해 주세요. 새 탭에서 수량을 확인하고 <b>출고 반영</b>을 누르면 이번 출고만큼만 재고가 바뀌어요. 상품이 많으면 출고 정보가 복사되니 삼묘오피스 창에서 <b>Ctrl+V</b>로 붙여 넣어 주세요. 같은 출고는 두 번 빠지지 않아요.</p>
       <div class="actions">
         <button id="shipCancel" type="button">나중에</button>
         <button id="shipOk" type="button" class="primary">재고에 반영하기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="undoDialog" class="gate-dialog">
+    <form class="gate-card" method="dialog">
+      <h2 id="undoTitle">출고를 취소할까요?</h2>
+      <p class="muted" id="undoSummary"></p>
+      <p class="muted">이 출고의 날짜 · 수량 · 운송장이 <b>아예 지워지고</b> 거래처 화면에서도 사라져요. 이어서 삼묘오피스가 새 탭으로 열리면 <b>재고 맞추기</b>를 눌러 주세요. 빠졌던 재고가 원래대로 돌아와요.</p>
+      <div class="actions">
+        <button id="undoNo" type="button">닫기</button>
+        <button id="undoOk" type="button" class="primary">출고 취소하기</button>
       </div>
     </form>
   </dialog>
@@ -379,8 +391,8 @@
   <script src="order-doc.js?v=20261222g"></script>
   <script src="excel.js?v=20261223d"></script>
   <script src="api.js?v=20261224a"></script>
-  <script src="ships.js?v=20261224c"></script>
-  <script src="orders.js?v=20261224c"></script>
+  <script src="ships.js?v=20261224d"></script>
+  <script src="orders.js?v=20261224d"></script>
   <script src="profile.js?v=20261222e"></script>
   <script src="pwtoggle.js?v=20261214d"></script>
   <script src="admin.js?v=20261223f"></script>

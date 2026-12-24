@@ -22,13 +22,14 @@
   }
   const leftSum = (o) => sumOf(left(o));
   const any = (o) => (o.ships || []).some((s) => sumOf(s.lines) > 0);   // 하나라도 나갔는지 (모두 0으로 고친 출고는 빼고)
+  const next = (o) => Math.max(0, ...(o.ships || []).map((s) => s.n)) + 1;   // 새로 등록할 차수 (가운데 출고를 취소하면 번호가 비어요)
   const partial = (o) => any(o) && o.status !== "shipped";
-  const offHtml = (s) => (sumOf(s.lines) > 0 ? "" : '<em class="sx-off">출고 취소</em>');
+  const offHtml = (s, admin) => (sumOf(s.lines) > 0 ? "" : `<em class="sx-off">${admin ? "0개" : "출고 취소"}</em>`);
 
   // "로젠택배 405-2135-4223" → 택배사와 번호를 나눠서 번호가 중간에 끊기지 않게
   const trackText = (t) => { const m = /^(\D+?)\s+(\d[\dA-Za-z-]*)$/.exec(t); return m ? `<span>${esc(m[1])}</span> <span class="n">${esc(m[2])}</span>` : `<span>${esc(t)}</span>`; };
   const trackHtml = (s) => (s.tracks.length ? `<ul class="sx-tr">${s.tracks.map((t) => `<li><button type="button" data-copy="${esc(t)}" title="운송장 번호 복사">${trackText(t)}</button></li>`).join("")}</ul>` : "");
-  const actHtml = (s, admin) => (admin ? `<span class="sx-act"><button type="button" data-ship-edit="${s.n}">${s.tracks.length ? "수정" : "운송장 입력"}</button><button type="button" class="st" data-ship-stock="${s.n}" title="삼묘오피스 재고에 이 출고를 반영해요. 이미 반영했으면 두 번 빠지지 않아요">재고 반영</button></span>` : "");
+  const actHtml = (s, admin) => (admin ? `<span class="sx-act"><button type="button" data-ship-edit="${s.n}">${s.tracks.length ? "수정" : "운송장 입력"}</button><button type="button" class="st" data-ship-stock="${s.n}" title="삼묘오피스 재고에 이 출고를 반영해요. 이미 반영했으면 두 번 빠지지 않아요">재고 반영</button><button type="button" class="del" data-ship-del="${s.n}" title="이 출고를 아예 지우고 재고를 되돌려요">출고 취소</button></span>` : "");
 
   /** 주문서(#doc)에 출고 칸 붙이기. d = 입력 중인 출고 { n, isNew, at, tracks, q } */
   function decorate(root, o, admin, d) {
@@ -53,7 +54,7 @@
     table.tHead.rows[0].insertAdjacentHTML("beforeend", cols.map((c) => `<th class="${cls(c)}">${
       c.d ? `<b>${c.d.n}차 출고</b><label>출고일<input type="date" id="sxAt" value="${esc(c.d.at)}"></label><div class="sx-in" id="sxTracks">${tracksIn(c.d)}</div><button type="button" id="sxFill">남은 수량 모두 넣기</button>`
       : c.rest ? "<b>남은 수량</b>"
-      : `<b>${c.s.n}차 출고</b>${offHtml(c.s)}<time>${day(c.s.at)}</time>${trackHtml(c.s)}${actHtml(c.s, admin)}`}</th>`).join(""));
+      : `<b>${c.s.n}차 출고</b>${offHtml(c.s, admin)}<time>${day(c.s.at)}</time>${trackHtml(c.s)}${actHtml(c.s, admin)}`}</th>`).join(""));
 
     const seen = new Set();
     let gi = 0;
@@ -87,7 +88,7 @@
     if (ships.length && !d) box.insertAdjacentHTML("beforebegin", cards(o, admin, more ? rest : null));
     if (d) {
       box.insertAdjacentHTML("afterend", `<div class="sx-bar no-print"><p><b>${d.n}차 출고</b><span id="sxSum"></span></p>${
-        !d.isNew && d.n === ships.length ? '<button type="button" id="sxDel" class="danger-ghost">이 출고 지우기</button>' : ""}<button type="button" id="sxCancel">취소</button><button type="button" id="sxSave" class="primary">저장하기</button></div>`);
+        d.isNew ? "" : '<button type="button" id="sxDel" class="danger-ghost">출고 취소</button>'}<button type="button" id="sxCancel">${d.isNew ? "취소" : "닫기"}</button><button type="button" id="sxSave" class="primary">저장하기</button></div>`);
       sum(root, d);
     }
   }
@@ -115,7 +116,7 @@
     const name = {};
     for (const g of o.groups) for (const l of g.lines) name[l.sku] = l.name;
     const list = (l) => `<details><summary>상품 보기</summary><ul>${Object.keys(l).filter((k) => l[k] > 0).map((k) => `<li><span>${esc(name[k] || k)}</span><b>${num(l[k])}</b></li>`).join("")}</ul></details>`;
-    return `<section class="sx-cards no-print">${o.ships.map((s) => `<div><h4>${s.n}차 출고<time>${day(s.at)}</time>${offHtml(s) || `<small>${kinds(s.lines)}종 ${num(sumOf(s.lines))}개</small>`}</h4>${trackHtml(s)}${offHtml(s) ? "" : list(s.lines)}${actHtml(s, admin)}</div>`).join("")}${
+    return `<section class="sx-cards no-print">${o.ships.map((s) => `<div><h4>${s.n}차 출고<time>${day(s.at)}</time>${offHtml(s, admin) || `<small>${kinds(s.lines)}종 ${num(sumOf(s.lines))}개</small>`}</h4>${trackHtml(s)}${offHtml(s) ? "" : list(s.lines)}${actHtml(s, admin)}</div>`).join("")}${
       rest ? `<div class="rs"><h4>남은 수량<small>${kinds(rest)}종 ${num(sumOf(rest))}개</small></h4>${list(rest)}</div>` : ""}</section>`;
   }
 
@@ -131,7 +132,7 @@
     }
     const r = { lines, kinds: kinds(lines), qty: sumOf(lines), bad };
     const s = root.querySelector("#sxSum"), f = root.querySelector("#sxFoot"), ok = root.querySelector("#sxSave");
-    if (s) { s.textContent = bad ? `남은 수량보다 많거나 숫자가 아닌 칸이 ${bad}개 있어요` : r.qty ? `${r.kinds}종 ${num(r.qty)}개` : d.isNew ? "출고할 수량을 넣어 주세요" : "모두 0개예요 · 저장하면 이 출고가 취소돼요"; s.className = bad ? "bad" : ""; }
+    if (s) { s.textContent = bad ? `남은 수량보다 많거나 숫자가 아닌 칸이 ${bad}개 있어요` : r.qty ? `${r.kinds}종 ${num(r.qty)}개` : d.isNew ? "출고할 수량을 넣어 주세요" : "모두 0개예요 · 저장하면 이 출고가 취소돼서 없어져요"; s.className = bad ? "bad" : ""; }
     if (f) f.textContent = r.qty ? num(r.qty) : "";
     if (ok) ok.disabled = !!bad || (!r.qty && d.isNew);
     return r;
@@ -144,5 +145,5 @@
     navigator.clipboard.writeText((m ? m[0] : t).trim()).then(() => window.toast("운송장 번호를 복사했어요"), () => window.toast("복사하지 못했어요"));
   });
 
-  window.Ships = { decorate, left, leftSum, any, partial, sum, tracksIn, splitTrack, joinTrack, cleanTracks, CARRIERS };
+  window.Ships = { decorate, left, leftSum, any, next, partial, sum, tracksIn, splitTrack, joinTrack, cleanTracks, CARRIERS };
 })();

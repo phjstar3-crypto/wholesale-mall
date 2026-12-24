@@ -148,7 +148,7 @@
     if (!o) return;
     // 입력하는 사이 다른 사람이 출고를 등록했으면: 새 출고는 다음 차수로, 고치던 출고는 새 내용으로
     const dr = drafts.get(o.id);
-    if (dr && dr.isNew) dr.n = (o.ships || []).length + 1;
+    if (dr && dr.isNew) dr.n = window.Ships.next(o);
     else if (dr && !(o.ships || []).some((s) => s.n === dr.n && s.rev === dr.rev)) drafts.delete(o.id);
     const st = o.status || "new";
     const shipped = st === "shipped";
@@ -168,7 +168,7 @@
       $("#shipBtn").hidden = !can;
       $("#shipBtn").textContent = sent ? "남은 수량 모두 출고하기" : "한 번에 모두 출고하기";
       $("#shipPart").hidden = !can;
-      $("#shipPart").textContent = `+ ${sent + 1}차 출고 등록`;
+      $("#shipPart").textContent = `+ ${window.Ships.next(o)}차 출고 등록`;
       $("#shipPreview").hidden = !can;
       $("#shipClose").hidden = !can || !window.Ships.any(o) || shipped;
       $("#shipDone").hidden = !shipped || !!sent;
@@ -446,8 +446,11 @@
   const hex = (s) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const shipHead = (o, view, n) => `ship${view ? "v" : ""}-${String(o.id).replace(/[^0-9A-Za-z-]/g, "")}${n ? `-r${n}` : ""}-`;
   function shipCode(o, view, n, qty) {
-    const label = shipLabel(o);
-    return `${shipHead(o, view, n)}${shipLines(qty).map(([s, q]) => `${s}-${q}`).join("-") || "x"}${label ? `-m${hex(label)}` : ""}`;
+    let label = shipLabel(o);
+    const head = shipHead(o, view, n) + (shipLines(qty).map(([s, q]) => `${s}-${q}`).join("-") || "x");
+    // 출고 취소는 붙여 넣지 않고 바로 열리게 업체명을 줄여서라도 짧게
+    if (/-x$/.test(head)) { const c = [...label]; while (c.length && head.length + 2 + hex(c.join("")).length > HASH_MAX) c.pop(); label = c.join("").trim(); }
+    return `${head}${label ? `-m${hex(label)}` : ""}`;
   }
   // claude.ai 는 약 128자보다 긴 #주소를 삼묘오피스에 넘겨주지 않아요.
   // 길면 출고 정보를 클립보드에 복사하고 짧은 주소(#ship-발주번호-p)로 열어, 삼묘오피스에서 붙여 넣게 해요.
@@ -491,7 +494,7 @@
     if (n && !s) return;
     drafts.set(o.id, s
       ? { n, isNew: false, rev: s.rev, at: s.at, tracks: s.tracks.length ? s.tracks.slice() : [NEW_TRACK], q: Object.assign({}, s.lines) }
-      : { n: (o.ships || []).length + 1, isNew: true, at: today(), tracks: [NEW_TRACK], q: {} });
+      : { n: window.Ships.next(o), isNew: true, at: today(), tracks: [NEW_TRACK], q: {} });
     if (fill) fillRest(o);
     render();
     const el = $("#doc .sx-scroll");
@@ -512,6 +515,10 @@
   // 저장한 뒤: 재고에 반영할지 물어봐요 (누르는 순간 새 탭이 열려야 해서 창으로 한 번 더 받아요)
   let stock = null;   // { o, n }
   function askStock(o, n, title, qty) {
+    const off = !(o.ships || []).some((x) => x.n === n);   // 취소한 출고
+    $("#shipHelp").hidden = off;
+    $("#shipCancel").textContent = off ? "닫기" : "나중에";
+    $("#shipOk").textContent = off ? "삼묘오피스 다시 열기" : "재고에 반영하기";
     stock = { o, n };
     $("#shipTitle").textContent = title;
     $("#shipSummary").textContent = `${o.customer.company} · ${o.id}${qty ? ` · ${qty}` : ""}`;
@@ -521,7 +528,8 @@
   async function saveDraft(btn) {
     const o = cur(), d = o && drafts.get(o.id); if (!d) return;
     const r = window.Ships.sum($("#doc"), d);
-    if (r.bad || (!r.qty && d.isNew)) return;   // 고칠 때는 모두 0(출고 취소)도 돼요
+    if (r.bad || (!r.qty && d.isNew)) return;
+    if (!r.qty) { askCancel(o, d.n); return; }   // 모두 0으로 고치면 출고 취소
     if (!d.at) { toast("출고일을 골라 주세요"); $("#sxAt").focus(); return; }
     const before = d.isNew ? {} : roundQty(o, d.n);
     btn.disabled = true; btn.textContent = "저장하는 중…";
@@ -531,24 +539,41 @@
       merge(o, saved);
       render();
       if (sameQty(before, r.lines)) toast(`${d.n}차 출고 정보를 저장했어요`);
-      else if (!r.qty) askStock(o, d.n, `${d.n}차 출고를 0개로 바꿨어요`, "이미 재고에 반영했다면 되돌려 주세요");
+
       else askStock(o, d.n, `${d.n}차 출고를 저장했어요`, `${r.kinds}종 ${num(r.qty)}개`);
     } catch (err) {
       btn.disabled = false; btn.textContent = "저장하기";
       shipFail(err);
     }
   }
-  async function removeDraft(btn) {
-    const o = cur(), d = o && drafts.get(o.id); if (!d || d.isNew) return;
-    if (!confirm(`${d.n}차 출고를 지울까요? 거래처 화면에서도 사라져요.`)) return;
-    btn.disabled = true;
+  // 출고 취소: 기록을 아예 지우고, 삼묘오피스를 열어 빠졌던 재고를 되돌려요
+  let cancel = null;   // { o, n, rev }
+  function askCancel(o, n) {
+    const s = (o.ships || []).find((x) => x.n === n); if (!s) return;
+    const d = drafts.get(o.id), q = Object.values(s.lines).reduce((a, b) => a + b, 0);
+    cancel = { o, n, rev: d && !d.isNew && d.n === n ? d.rev : s.rev };
+    $("#undoTitle").textContent = `${n}차 출고를 취소할까요?`;
+    $("#undoSummary").textContent = `${o.customer.company} · ${o.id} · ${s.at.replace(/-/g, ".")}${q ? ` · ${num(q)}개` : ""}`;
+    $("#undoDialog").showModal();
+  }
+  async function runCancel(btn) {
+    if (!cancel) return;
+    const { o, n, rev } = cancel;
+    // 새 탭은 누르는 순간 열어 두고, 취소가 끝난 다음에 삼묘오피스로 보내요 (실패하면 닫아요)
+    const base = String(window.ORDER_CONFIG.officeUrl || "").split("#")[0], url = base ? `${base}#${shipCode(o, false, n, {})}` : "";
+    const tab = url ? window.open("", "_blank") : null;
+    if (tab) try { tab.opener = null; tab.document.title = "출고 취소 중"; tab.document.body.textContent = "출고를 취소하는 중이에요. 잠시 후 삼묘오피스가 열려요…"; } catch (e) {}
+    btn.disabled = true; btn.textContent = "취소하는 중…";
     try {
-      const saved = await API.removeShip(o.id, d.n, d.rev, state.key);
-      drafts.delete(o.id);
+      const saved = await API.removeShip(o.id, n, rev, state.key);
+      const d = drafts.get(o.id); if (d && !d.isNew && d.n === n) drafts.delete(o.id);
       merge(o, saved);
+      $("#undoDialog").close();
       render();
-      askStock(o, d.n, `${d.n}차 출고를 지웠어요`, "이미 재고에 반영했다면 되돌려 주세요");
-    } catch (err) { btn.disabled = false; shipFail(err); }
+      if (tab) tab.location.replace(url);
+      askStock(o, n, `${n}차 출고를 취소했어요`, tab ? "새 탭의 삼묘오피스에서 '재고 맞추기'까지 눌러야 재고가 되돌아와요" : "아래 버튼을 눌러 재고를 되돌려 주세요");
+    } catch (err) { if (tab) tab.close(); $("#undoDialog").close(); shipFail(err); }
+    finally { btn.disabled = false; btn.textContent = "출고 취소하기"; }
   }
   if (ADMIN) {
     const doc = $("#doc"), draft = () => drafts.get(state.sel);
@@ -583,6 +608,7 @@
       const b = e.target.closest("button"), o = cur(), d = draft(); if (!b || !o) return;
       if (b.dataset.shipEdit) startDraft(o, Number(b.dataset.shipEdit));
       else if (b.dataset.shipStock) openOffice(o, false, Number(b.dataset.shipStock));
+      else if (b.dataset.shipDel) askCancel(o, Number(b.dataset.shipDel));
       else if (!d) return;
       else if (b.id === "sxFill") { fillRest(o); for (const i of doc.querySelectorAll("input[data-sku]")) i.value = d.q[i.dataset.sku] || ""; window.Ships.sum(doc, d); }
       else if (b.id === "sxAddTr") {
@@ -596,13 +622,15 @@
       }
       else if (b.id === "sxCancel") { drafts.delete(o.id); render(); }
       else if (b.id === "sxSave") saveDraft(b);
-      else if (b.id === "sxDel") removeDraft(b);
+      else if (b.id === "sxDel") askCancel(o, d.n);
     });
     window.addEventListener("beforeunload", (e) => { if ([...drafts.values()].some((d) => Object.keys(d.q).length || window.Ships.cleanTracks(d.tracks).length)) e.preventDefault(); });
   }
   on("#shipPart", "click", () => { const o = cur(); if (o) startDraft(o); });
   on("#shipBtn", "click", () => { const o = cur(); if (o) startDraft(o, 0, true); });
   on("#shipCancel", "click", () => $("#shipDialog").close());
+  on("#undoNo", "click", () => $("#undoDialog").close());
+  on("#undoOk", "click", (e) => runCancel(e.currentTarget));
   on("#shipOk", "click", () => { $("#shipDialog").close(); if (stock) openOffice(stock.o, false, stock.n); });
   on("#shipClose", "click", async (e) => {
     const o = cur(), btn = e.currentTarget; if (!o) return;
@@ -616,7 +644,7 @@
     const o = cur(); if (!o) return;
     const rest = window.Ships.left(o);
     if (!shipLines(rest).length) { toast("재고현황판 SKU가 있는 상품이 없어요"); return; }
-    openOffice(o, true, (o.ships || []).length ? o.ships.length + 1 : 0, rest);
+    openOffice(o, true, (o.ships || []).length ? window.Ships.next(o) : 0, rest);
   });
   on("#shipAgain", "click", () => { const o = cur(); if (o) openOffice(o); });
 

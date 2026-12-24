@@ -745,3 +745,8 @@ body.staff-mode [data-owner-only] { display: none !important; }
 .dr .sx-trk input, .dr .sx-trk input:focus { border: 0; border-radius: 0; box-shadow: none; }
 @media (max-width: 700px) { .sx-trk select { height: 40px; font-size: 16px; } }
 .sx-off { display: inline-block; margin: 2px 0 2px 4px; padding: 1px 7px; border-radius: 999px; background: #fdecee; color: #b4232e; font-size: 11px; font-weight: 600; font-style: normal; white-space: nowrap; }
+.sx-act button.del { background: transparent; color: var(--danger); border: 1px solid #f0c9cc; } .sx-act button.del:hover { background: #fdecee; }
+/* 총 합계 금액은 항상 한 줄 */
+.doc-table:not(.stmt-table) tfoot td.a { white-space: nowrap; }
+@media (min-width: 701px) { .doc-table:not(.stmt-table) col.c-a { width: 118px; } .doc-table.has-sx:not(.stmt-table) col.c-a { width: 112px; } .doc-table:not(.stmt-table) tfoot td.a, .doc-table:not(.stmt-table) tfoot td.a:last-child { font-size: 16px; padding-left: 0; } }
+@media (max-width: 700px) { .doc-table:not(.stmt-table):not(.drafting) col.c-a { width: 90px; } .doc-table:not(.stmt-table):not(.drafting) tfoot td.a, .doc-table:not(.stmt-table):not(.drafting) tfoot td.a:last-child { font-size: 13px; padding-left: 0; padding-right: 2px; } }
