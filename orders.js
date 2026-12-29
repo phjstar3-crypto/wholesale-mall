@@ -17,7 +17,7 @@
   const STATUS_TEXT = { new: "접수됨 · 확인 전", confirmed: "확인 완료", shipped: "발송 완료" };
   const ROW_TEXT = { new: "확인 전", confirmed: "확인 완료", shipped: "발송 완료" };
   const partial = (o) => window.Ships.partial(o);   // 나눠서 출고하는 중
-  const rowCls = (o) => (o.request ? "req" : partial(o) ? "ship" : ({ confirmed: "ok", shipped: "ship" })[o.status] || "new");
+  const rowCls = (o) => (o.request ? "req" : partial(o) ? "part" : ({ confirmed: "ok", shipped: "ship" })[o.status] || "new");
   const rowText = (o) => (o.request ? "수정 요청" : partial(o) ? "일부 출고" : ROW_TEXT[o.status] || ROW_TEXT.new);
   const EDIT_KEY = "samyo-edit";
   const drafts = new Map();   // 저장하기 전 출고 입력 { 발주번호: { n, isNew, rev, at, tracks, q } }
@@ -156,7 +156,7 @@
     const pill = $("#statusPill");
     const some = partial(o), sent = (o.ships || []).length;
     pill.textContent = some ? "일부 출고" : STATUS_TEXT[st];
-    pill.className = `pill ${st === "new" ? "new" : shipped || some ? "ship" : "ok"}`;
+    pill.className = `pill ${st === "new" ? "new" : some ? "part" : shipped ? "ship" : "ok"}`;
     $("#confirmedAt").textContent = st !== "new" && o.confirmedAt
       ? `${D.whenLabel(o.confirmedAt)} 삼묘상점 ${shipped ? "발송" : "확인"}` : "";
     if (ADMIN) {

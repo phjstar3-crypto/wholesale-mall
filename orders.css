@@ -174,7 +174,11 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .ship-done .link { background: none; border: 0; padding: 0 0 0 6px; height: auto; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .pill.ship { background: #e9f0f7; color: #1e4d76; }
 .dot.ship { background: #1e4d76; }
-.row small.ship, .amt small.ship { color: #1e4d76; }
+.row small.ship, .amt small.ship { color: #1e4d76; font-weight: 600; }
+/* 일부 출고: 확인 전(빨강) · 발송 완료(네이비) · 수정 요청(노랑)과 구별되게 보라 */
+.pill.part { background: #f4ebfc; color: #8b3fd1; }
+.dot.part { background: #8b3fd1; }
+.amt small.part { color: #8b3fd1; font-weight: 600; }
 
 /* 관리자: 탭 */
 .tabs { max-width: 1680px; margin: 0 auto; padding: 0 24px; display: flex; gap: 4px; }
