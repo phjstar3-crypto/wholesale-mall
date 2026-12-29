@@ -1515,7 +1515,16 @@ function toOrder_(r) {
   const c = r.values[COL.confirmedAt - 1];
   o.confirmedAt = c instanceof Date ? c.toISOString() : '';
   o.accountId = String(r.values[COL.account - 1] || o.accountId || '');
+  freshNames_(o); freshNames_(o.request);
   return o;
+}
+/** 주문서의 상품명은 늘 지금 이름으로 보여요 (SKU 기준). 목록에서 없어진 상품은 주문 때 이름 그대로. 수량 · 금액은 바꾸지 않아요 */
+function freshNames_(x) {
+  if (!x || !Array.isArray(x.groups)) return;
+  const nm = names_();
+  x.groups.forEach(function (g) { ((g && g.lines) || []).forEach(function (l) {
+    const n = l && Object.prototype.hasOwnProperty.call(nm, l.sku) ? nm[l.sku] : null; if (n && n[0]) l.name = n[0];
+  }); });
 }
 
 function listOrders_() {
