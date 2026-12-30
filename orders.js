@@ -664,6 +664,40 @@
     document.title = old;
   });
 
+  // ---- 라벨 출력 화면에 주문 목록 건네주기 ----
+  // 같은 주소의 바코드 라벨 화면(/samyo-label/)이 부탁하면 답해요. 관리자 키 · 담당자 · 연락처 · 주소는 보내지 않아요
+  if (ADMIN && "BroadcastChannel" in window) {
+    const ch = new BroadcastChannel("samyo-label-orders");
+    const send = (orders) => {
+      const byDay = new Map();
+      for (const o of orders.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))) {
+        const k = D.dateKey(o.createdAt);
+        if (!byDay.has(k)) byDay.set(k, []);
+        byDay.get(k).push(o);
+      }
+      ch.postMessage({ type: "orders", days: [...byDay.values()].map((items) => ({
+        label: D.dateLabel(items[0].createdAt), sum: `${items.length}건 · ${sumText(items)}`,
+        orders: items.map((o) => ({
+          id: o.id, company: o.customer.company, time: D.timeLabel(o.createdAt), kinds: o.totals.kinds, qty: o.totals.qty,
+          total: D.totalText(o), cls: rowCls(o), text: rowText(o), abroad: o.fx > 0,
+          lines: (o.groups || []).flatMap((g) => (g.lines || []).map((l) => ({ sku: l.sku, name: l.name, qty: l.qty }))),
+        })),
+      })) });
+    };
+    let asking = false;
+    ch.onmessage = async (e) => {
+      if (!e.data || e.data.type !== "ask" || !state.key) return;
+      const key = state.key;
+      if (state.orders.length) send(state.orders);   // 지금 화면에 있는 목록을 먼저 주고, 새 목록을 받아 다시 줘요
+      if (asking) return;
+      asking = true;
+      try { const list = await API.adminOrders(key); if (state.key === key) send(list); } catch { /* 먼저 보낸 목록을 그대로 써요 */ }
+      asking = false;
+    };
+    document.addEventListener("admin-key", (e) => { if (e.detail) ch.postMessage({ type: "ready" }); });
+    if (state.key) ch.postMessage({ type: "ready" });
+  }
+
   // ---- 시작 ----
   // 주문 화면에서 '발주 내역 보기'로 오면 그 발주를 바로 열어요 (orders.html#발주번호)
   if (location.hash.length > 1) state.sel = decodeURIComponent(location.hash.slice(1));
