@@ -397,7 +397,10 @@
       const res = await window.OrderAPI.sendInvoice({
         to, cc, subject: $i("invSubj").value.trim(), body: $i("invBody").value, pdf, filename: fileBase(),
         no: doc.no, company: company(), shipDate: ship, amount: total(), orders: ids,
+        mark: !S.ownOnly(to),   // 우리 주소로 보낸 시험 발송은 체크하지 않아요
       }, adminKey());
+      const marked = (res && res.issued) || {};
+      for (const o of state.orders) if (marked[o.id]) o.issued = marked[o.id];
       used.push({ no: doc.no, orders: ids });
       save(KEY.cc, cc);
       $i("invDialog").close();

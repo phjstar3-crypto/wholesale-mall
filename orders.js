@@ -68,8 +68,8 @@
   function filtered() {
     const q = state.q.trim().toLowerCase();
     return state.orders.filter((o) =>
-      // 인보이스를 만들 때는 해외 발주(달러)만
-      (!state.pick || state.pickFor !== "inv" || o.fx > 0) &&
+      // 고르는 중: 인보이스는 해외 발주(달러)만, 거래명세서는 국내 발주만
+      (!state.pick || (state.pickFor === "inv") === (o.fx > 0)) &&
       // '확인 전'에는 수정 요청이 온 발주도 함께 보여요
       (state.filter === "all" || (o.status || "new") === state.filter || (state.filter === "new" && o.request)) &&
       (!q || [o.id, o.customer.company, o.customer.person, o.customer.phone].join(" ").toLowerCase().includes(q))
@@ -102,12 +102,14 @@
     return D.usd(us.reduce((a, o) => a + D.view(o).totals.amount, 0)) + (rest.length ? ` · ${won(krw(rest))}` : "");
   }
 
-  // ---- 발행 체크 (거래명세서 만들기에서 발주마다) ----
-  const ISSUE = { stmt: "거래명세서 발급 및 발송", tax: "세금계산서 발행" };
+  // ---- 발행 체크 (거래명세서 만들기 · 인보이스 발행하기에서 발주마다) ----
+  const ISSUE = { stmt: "거래명세서 발급 및 발송", tax: "세금계산서 발행", inv: "인보이스 발급 및 발송", paid: "입금 확인" };
+  const issueKinds = (o) => (o.fx > 0 ? ["inv", "paid"] : ["stmt", "tax"]);   // 해외 발주는 인보이스 · 입금 확인
+  const allIssued = (o) => !!o.issued && issueKinds(o).every((k) => o.issued[k]);
   const issuing = new Set();   // 저장하는 중인 체크 (발주번호/종류)
   function issueHtml(o) {
     const v = o.issued || {};
-    return `<div class="iss" role="group" aria-label="${esc(o.id)} 발행 체크">${Object.keys(ISSUE).map((k) => {
+    return `<div class="iss" role="group" aria-label="${esc(o.id)} 발행 체크">${issueKinds(o).map((k) => {
       const at = v[k] && !Number.isNaN(Date.parse(v[k])) ? D.whenLabel(v[k]) : "";
       const tip = v[k] ? [at, v[`${k}By`]].filter(Boolean).join(" · ") : "";
       return `<label${v[k] ? ` class="on"` : ""}${tip ? ` title="${esc(tip)}"` : ""}>${ISSUE[k]}<input type="checkbox" data-iss="${k}" data-id="${esc(o.id)}"${v[k] ? " checked" : ""}${issuing.has(`${o.id}/${k}`) ? " disabled" : ""}></label>`;
@@ -139,7 +141,7 @@
   function render() {
     renderStats();
     const today = D.dateKey(new Date().toISOString());
-    const list = filtered(), checks = ADMIN && !!state.pick && state.pickFor !== "inv";
+    const list = filtered(), checks = ADMIN && !!state.pick;
     const byDay = new Map();
     for (const o of list) {
       const k = D.dateKey(o.createdAt);
@@ -151,14 +153,14 @@
         <section class="day">
           <h3>${D.dateLabel(items[0].createdAt)}${D.dateKey(items[0].createdAt) === today ? ' <em>오늘</em>' : ""}
             <span>${items.length}건 · ${sumText(items)}</span></h3>
-          ${items.map((o) => `${checks ? `<div class="pick-item${o.issued && o.issued.stmt && o.issued.tax ? " all-iss" : ""}">` : ""}
+          ${items.map((o) => `${checks ? `<div class="pick-item${allIssued(o) ? " all-iss" : ""}">` : ""}
             <button type="button" class="row${state.pick ? (state.pick.has(o.id) ? " picked" : "") : state.sel === o.id ? " on" : ""}" data-id="${esc(o.id)}"${state.pick ? ` aria-pressed="${state.pick.has(o.id)}"` : ""}>
               ${state.pick ? `<span class="pick-box" aria-hidden="true"></span>` : `<span class="dot ${rowCls(o)}" aria-hidden="true"></span>`}
               <span class="who"><b>${esc(ADMIN ? o.customer.company : o.id)}</b><small>${D.timeLabel(o.createdAt)}${ADMIN ? ` · ${esc(o.id)}` : ""} · ${o.totals.kinds}종${o.hidden ? "" : ` ${num(o.totals.qty)}개`}</small></span>
               <span class="amt"><b>${D.totalText(o)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
             </button>${checks ? `${issueHtml(o)}</div>` : ""}`).join("")}
         </section>`).join("")
-      : `<p class="list-empty">${state.pick && state.pickFor === "inv" ? "조건에 맞는 해외 발주가 없어요" : state.orders.length ? "조건에 맞는 발주가 없어요" : "아직 보낸 발주가 없어요"}</p>`;
+      : `<p class="list-empty">${state.pick && state.pickFor === "inv" ? "조건에 맞는 해외 발주가 없어요" : state.pick && state.orders.length ? "조건에 맞는 국내 발주가 없어요" : state.orders.length ? "조건에 맞는 발주가 없어요" : "아직 보낸 발주가 없어요"}</p>`;
     renderDetail();
     renderAdmin();
     if (window.Statement) window.Statement.onRender();

@@ -299,7 +299,7 @@
     const inv = picking && state.pickFor === "inv";   // 해외 인보이스(invoice.js)도 같은 고르기 화면을 써요
     $("#pickStart").hidden = picking;
     if ($("#invStart")) $("#invStart").hidden = picking;
-    $("#pickHint").textContent = inv ? "인보이스에 넣을 해외 발주를 눌러 고르세요. 해외 회원 발주(달러)만 보여요." : "명세서에 넣을 발주를 눌러 고르세요. 검색창에 업체명을 넣으면 그 업체 발주만 골라져요.";
+    $("#pickHint").textContent = inv ? "인보이스에 넣을 해외 발주를 눌러 고르세요. 해외 회원 발주(달러)만 보여요." : "명세서에 넣을 국내 발주를 눌러 고르세요. 검색창에 업체명을 넣으면 그 업체 발주만 골라져요. 해외 발주는 인보이스 발행하기에 있어요.";
     $("#pickGo").textContent = inv ? "인보이스 보기" : "명세서 보기";
     $("#pickTools").hidden = !picking;
     $("#pickSum").hidden = !picking;
@@ -718,5 +718,5 @@
     catch { $i("issSms").select(); toast("Ctrl+C 로 복사해 주세요"); }
   });
 
-  window.Statement = { onRender, pdf: makePdf, loadPdf: loadH2P };
+  window.Statement = { onRender, ownOnly, pdf: makePdf, loadPdf: loadH2P };
 })();
