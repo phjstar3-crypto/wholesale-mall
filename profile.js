@@ -1,5 +1,5 @@
 // 거래처 정보 입력 칸 (가입 신청 · 내 정보 · 관리자 거래처 등록에서 같이 써요)
-// 상호 · 사업자번호 · 대표자 · 업태 · 종목 · 담당자 · 연락처 · 주소 · 세금계산서 메일 · 사업자등록증
+// 상호 · 사업자번호 · 대표자 · 업태 · 종목 · 발주 담당자 · 정산 담당자 · 연락처 · 주소 · 세금계산서 메일 · 사업자등록증
 (function () {
   "use strict";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,6 +26,11 @@
   .pf .file .btn{flex:none;background:#fff;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;color:#1e4d76}
   .pf .file .nm{font-size:13px;color:#8a919b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pf .file.on .nm{color:#11804c;font-weight:600}
+  .pf .tax-who label.same{display:flex!important;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;margin:0;font-size:14px;color:#1b2533;cursor:pointer;min-height:28px}
+  .pf .tax-who label.same input{width:18px!important;height:18px;margin:0;flex:none;accent-color:#1e4d76}
+  .pf .tax-who{display:grid;gap:6px;min-width:0}
+  .pf .tax-who .two[hidden]{display:none}
+  .pf .tax-who[data-req="1"] .two .lb::after{content:"*";color:#d6343f;font-weight:600;margin-left:2px}
   .pf .note{font-size:12px;color:#9aa1aa;margin:-4px 0 0}
   @media (max-width:480px){.pf .two{grid-template-columns:1fr}}
   dialog.pf-dlg{border:0;border-radius:22px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 32px);box-shadow:0 18px 48px rgba(0,27,55,.18);
@@ -92,6 +97,19 @@
       </label>`;
   }
 
+  // 정산 담당자(세금계산서 · 입금). 비어 있으면 발주 담당자와 같은 사람이에요. 그래서 '동일'에 체크하면 빈 값으로 보내요
+  function taxWho(v, q) {
+    const same = !(v.taxPerson || v.taxPhone);
+    return `<div class="tax-who" data-req="${q ? 1 : ""}">
+        <span class="lb" style="font-size:13px;color:#4e5968">정산 담당자 (세금계산서 · 입금)</span>
+        <label class="same"><input type="checkbox" name="taxSame"${same ? " checked" : ""}><span>발주 담당자와 동일</span></label>
+        <div class="two"${same ? " hidden" : ""}>
+          ${input("taxPerson", "정산 담당자", v, { max: 30 })}
+          ${input("taxPhone", "정산 담당자 연락처", v, { max: 30, type: "tel" })}
+        </div>
+      </div>`;
+  }
+
   /** 정보 칸 HTML. v = 지금 값(v.country 가 해외면 해외 양식), req = 필수 표시 · 확인, certNote = 사업자등록증 안내,
    *  solo = 해외 양식을 한 언어로만, lang = 그 언어 (없으면 나라에 맞춰), pickCountry = 나라 고르기 칸도 (고르면 bind 가 양식을 바꿔요) */
   function fields(v = {}, opt = {}) {
@@ -110,9 +128,10 @@
         ${input("bizItem", "종목", v, { req: q, max: 200, ph: "예: 문구, 잡화" })}
       </div>
       <div class="two">
-        ${input("person", "담당자", v, { req: q, max: 30, auto: "name" })}
+        ${input("person", "발주 담당자", v, { req: q, max: 30, auto: "name" })}
         ${input("phone", "연락처", v, { req: q, max: 30, type: "tel", auto: "tel" })}
       </div>
+      ${taxWho(v, q)}
       <div class="pf-row">${input("addr", "사업장 주소", v, { req: q, max: 120, auto: "street-address" })}<button type="button" class="sub" data-pf="addr">주소 검색</button></div>
       ${input("addr2", "상세 주소", v, { max: 80, ph: "층 · 호수" })}
       ${input("taxEmail", "세금계산서 받을 메일", v, { req: q, max: 100, type: "email", auto: "email" })}
@@ -131,6 +150,7 @@
       // 적은 내용은 남겨 두고 고른 나라의 양식으로 바꿔요
       const v = { ...opt.pick.v, country: sel.value };
       for (const k of KEYS) { const x = body.querySelector(`[name="${k}"]`); if (x) v[k] = x.value; }
+      if (body.querySelector('[name="taxSame"]')?.checked) v.taxPerson = v.taxPhone = "";
       opt.pick.v = v;
       body.innerHTML = fields(v, opt.pick.opt);
       bindBody(body, opt);
@@ -145,6 +165,13 @@
       const d = e.target.value.replace(/\D/g, "").slice(0, 10);
       e.target.value = d.length > 5 ? `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}` : d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d;
     });
+    const same = el("taxSame");
+    if (same) {
+      const box = same.closest(".tax-who"), two = box.querySelector(".two");
+      const show = () => { two.hidden = same.checked; for (const x of two.querySelectorAll("input")) x.required = !same.checked && !!box.dataset.req; };
+      same.addEventListener("change", () => { show(); if (!same.checked) el("taxPerson").focus(); });
+      show();
+    }
     root.querySelector('[data-pf="same"]')?.addEventListener("click", () => { const m = opt.email && opt.email(); if (m) el("taxEmail").value = m; });
     el("cert")?.addEventListener("change", (e) => {
       const f = e.target.files[0], box = e.target.closest(".file");
@@ -165,11 +192,12 @@
     daum.then(open, () => { daum = null; alert("주소 검색을 열지 못했어요. 주소를 직접 적어 주세요."); });
   }
 
-  const KEYS = ["company", "bizNo", "ceo", "bizType", "bizItem", "person", "phone", "addr", "addr2", "taxEmail"];
+  const KEYS = ["company", "bizNo", "ceo", "bizType", "bizItem", "person", "phone", "taxPerson", "taxPhone", "addr", "addr2", "taxEmail"];
   /** 폼 → { profile, cert } (cert: 고른 파일이 있을 때만) */
   async function read(form) {
     const profile = {};
     for (const k of KEYS) if (form.elements[k]) profile[k] = form.elements[k].value.trim();
+    if (form.elements.taxSame && form.elements.taxSame.checked) profile.taxPerson = profile.taxPhone = "";
     if (form.elements.country) profile.country = form.elements.country.value;
     const f = form.elements.cert && form.elements.cert.files[0];
     return { profile, cert: f ? await fileData(f) : null };

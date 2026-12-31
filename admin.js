@@ -115,7 +115,7 @@
       <div class="acc-row" data-id="${esc(a.id)}">
         <div class="acc-who">
           <b>${esc(a.company)}${PF.abroad(a.country) ? ` <span class="acc-tag" title="해외 회원: 글로벌 체크 상품과 '${esc(a.country)}'을(를) 고른 상품만 보여요">해외 · ${esc(a.country)}</span>` : ""}${a.agreed === false && a.status !== "stopped" ? ` <span class="acc-tag warn" title="다음 로그인 때 동의 화면이 나와요">개인정보 동의 전</span>` : ""}${a.mustChange ? ` <span class="acc-tag">임시 비밀번호</span>` : ""}${a.hidePrice ? ` <span class="acc-tag" title="이 거래처 화면에는 사입가 · 비율이 안 보여요">사입가 숨김</span>` : ""}${a.missing && a.missing.length ? ` <span class="acc-tag warn" title="${esc(a.missing.join(", "))}">정보 ${a.missing.length}개 비어 있음</span>` : ""}</b>
-          <small>메일 <code>${esc(a.id)}</code> · ${esc(a.person || "-")} · ${esc(a.phone || "-")}</small>
+          <small>메일 <code>${esc(a.id)}</code> · ${a.taxPerson || a.taxPhone ? "발주 " : ""}${esc(a.person || "-")} · ${esc(a.phone || "-")}${a.taxPerson || a.taxPhone ? ` · 정산 ${esc(a.taxPerson || "-")} · ${esc(a.taxPhone || "-")}` : ""}</small>
           <small>${a.bizNo ? `사업자 ${esc(a.bizNo)} · 대표 ${esc(a.ceo || "-")} · ` : ""}${a.taxEmail ? `계산서 ${esc(a.taxEmail)} · ` : ""}${a.certUrl ? `<a href="${esc(/^https:\/\//.test(a.certUrl) ? a.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 ↗</a>` : PF.abroad(a.country) ? "증명 서류 없음 (선택)" : "사업자등록증 없음"}</small>
           <small>가입 ${when(a.createdAt)}${a.approvedAt ? ` · 승인 ${when(a.approvedAt)}` : ""}${a.memo ? ` · 메모: ${esc(a.memo)}` : ""}</small>
         </div>

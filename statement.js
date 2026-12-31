@@ -154,7 +154,7 @@
       let added = 0;
       for (const a of accounts || []) {
         const n = String(a.company || "").trim();
-        if (n) acctMap[n] = { email: String(a.taxEmail || a.email || "").trim(), tel: telFmt(a.phone) };
+        if (n) acctMap[n] = { email: String(a.taxEmail || a.email || "").trim(), tel: telFmt(a.phone), taxTel: a.taxPhone ? telFmt(a.taxPhone) : "" };
         if (!n || SKIP.includes(n) || hide.includes(n) || b[n]) continue;
         b[n] = pickR({ biz: a.bizNo, name: n, ceo: a.ceo, addr: [a.addr, a.addr2].filter(Boolean).join("\n"), tel: telFmt(a.phone), person: a.person });
         added++;
@@ -568,7 +568,7 @@
     $i("issTo").value = acc.email || (ownOnly(saved.to) ? "" : saved.to) || "";
     $i("issCc").value = load(CC_KEY, DEFAULT_CC);
     $i("issSubj").value = `[삼묘상점] ${company} 주문 건 거래명세서`;
-    $i("issTel").value = r.tel || acc.tel || saved.tel || "";
+    $i("issTel").value = acc.taxTel || r.tel || acc.tel || saved.tel || "";   // 정산 담당자가 따로 있으면 그 번호로
     $i("issFile").textContent = `${fileBase()}.pdf`;
     $i("issShip").value = "";
     $i("issShip").min = todayKey();
@@ -583,7 +583,7 @@
         const a = acctMap[company] || {};
         if (!iss || iss.company !== company) return;
         if (a.email && $i("issTo").value === to0) $i("issTo").value = a.email;
-        if (a.tel && $i("issTel").value === tel0 && !r.tel) $i("issTel").value = a.tel;
+        if ($i("issTel").value === tel0 && (a.taxTel || (a.tel && !r.tel))) $i("issTel").value = a.taxTel || a.tel;
       });
     }
     loadH2P().catch(() => {}); // PDF 도구를 미리 받아 둬요
