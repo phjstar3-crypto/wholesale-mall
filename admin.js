@@ -117,7 +117,7 @@
           <b>${esc(a.company)}${PF.abroad(a.country) ? ` <span class="acc-tag" title="해외 회원: 글로벌 체크 상품과 '${esc(a.country)}'을(를) 고른 상품만 보여요">해외 · ${esc(a.country)}</span>` : ""}${a.agreed === false && a.status !== "stopped" ? ` <span class="acc-tag warn" title="다음 로그인 때 동의 화면이 나와요">개인정보 동의 전</span>` : ""}${a.mustChange ? ` <span class="acc-tag">임시 비밀번호</span>` : ""}${a.hidePrice ? ` <span class="acc-tag" title="이 거래처 화면에는 사입가 · 비율이 안 보여요">사입가 숨김</span>` : ""}${a.missing && a.missing.length ? ` <span class="acc-tag warn" title="${esc(a.missing.join(", "))}">정보 ${a.missing.length}개 비어 있음</span>` : ""}</b>
           <small>메일 <code>${esc(a.id)}</code> · ${a.taxPerson || a.taxPhone ? "발주 " : ""}${esc(a.person || "-")} · ${esc(a.phone || "-")}${a.taxPerson || a.taxPhone ? ` · 정산 ${esc(a.taxPerson || "-")} · ${esc(a.taxPhone || "-")}` : ""}</small>
           <small>${a.bizNo ? `사업자 ${esc(a.bizNo)} · 대표 ${esc(a.ceo || "-")} · ` : ""}${a.taxEmail ? `계산서 ${esc(a.taxEmail)} · ` : ""}${a.certUrl ? `<a href="${esc(/^https:\/\//.test(a.certUrl) ? a.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 ↗</a>` : PF.abroad(a.country) ? "증명 서류 없음 (선택)" : "사업자등록증 없음"}</small>
-          <small>가입 ${when(a.createdAt)}${a.approvedAt ? ` · 승인 ${when(a.approvedAt)}` : ""}${a.memo ? ` · 메모: ${esc(a.memo)}` : ""}</small>
+          <small>가입 ${when(a.createdAt)}${a.approvedAt ? ` · 승인 ${when(a.approvedAt)}` : ""}${a.bill && a.bill.name ? ` · 명세서는 ${esc(a.bill.name)}` : ""}${a.memo ? ` · 메모: ${esc(a.memo)}` : ""}</small>
         </div>
         <div class="acc-act">
           <button type="button" data-act="info">정보</button>
@@ -218,7 +218,7 @@
   const initPw = () => { try { return sessionStorage.getItem(INIT_PW) || ""; } catch { return ""; } };
   function accDialog(a) {
     const isNew = !a;
-    const v = a || {};
+    const v = a || {}, bill = v.bill || {};
     const d = PF.modal(`
       <h2>${isNew ? "거래처 등록" : esc(v.company)}</h2>
       <p class="lead">${isNew
@@ -231,6 +231,19 @@
         <label><span class="lb">처음 비밀번호 (비우면 자동으로 만들어요 · 4자 이상)</span><input name="initPw" maxlength="100" autocomplete="off" spellcheck="false" value="${esc(initPw())}"></label>` : ""}
         ${PF.fields(v, { req: false, sameEmail: true, pickCountry: true })}
         ${!isNew && v.certUrl ? `<a class="pf-cert" href="${esc(/^https:\/\//.test(v.certUrl) ? v.certUrl : "#")}" target="_blank" rel="noopener">사업자등록증 보기 ↗</a>` : ""}
+        <div class="tax-who bill-who">
+          <span class="lb" style="font-size:13px;color:#4e5968">거래명세서 공급받는자 (거래처에는 안 보여요)</span>
+          <label class="same"><input type="checkbox" name="billOn"${bill.name ? " checked" : ""}><span>본사 등 다른 사업자로 발행</span></label>
+          <div class="pf-bill"${bill.name ? "" : " hidden"}>
+            <div class="two">
+              <label><span class="lb">본사 상호</span><input name="billName" maxlength="60" value="${esc(bill.name)}"></label>
+              <label><span class="lb">본사 사업자번호</span><input name="billBiz" maxlength="20" placeholder="000-00-00000" value="${esc(bill.biz)}"></label>
+            </div>
+            <label><span class="lb">본사 대표</span><input name="billCeo" maxlength="30" value="${esc(bill.ceo)}"></label>
+            <label><span class="lb">본사 주소</span><input name="billAddr" maxlength="200" value="${esc(bill.addr)}"></label>
+            <p class="note" style="margin:0">담당자와 연락처는 정산 담당자로 들어가요</p>
+          </div>
+        </div>
         <label>메모 (거래처에는 안 보여요)<input name="memo" maxlength="200" value="${esc(v.memo || "")}"></label>
         <p class="err" role="alert"></p>
         <div class="acts"><span class="sp"></span><button type="button" data-close>닫기</button><button type="submit" class="go">${isNew ? "등록하고 임시 비밀번호 만들기" : "저장"}</button></div>
@@ -238,16 +251,20 @@
     const form = d.querySelector("form"), err = d.querySelector(".err"), btn = d.querySelector(".go");
     PF.bind(form, { email: () => (isNew ? form.elements.email.value.trim() : v.email), pick: { v: { ...v }, opt: { req: false, sameEmail: true } } });
     d.querySelector("[data-close]").addEventListener("click", () => d.close());
+    form.elements.billOn.addEventListener("change", (e) => { form.querySelector(".pf-bill").hidden = !e.target.checked; if (e.target.checked) form.elements.billName.focus(); });
     if (isNew) form.elements.initPw.addEventListener("input", () => { try { sessionStorage.setItem(INIT_PW, form.elements.initPw.value.trim()); } catch {} });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       err.textContent = "";
       if (isNew && !form.elements.email.value.trim()) { err.textContent = "메일 주소를 넣어 주세요."; return; }
       if (!form.elements.company.value.trim()) { err.textContent = "상호를 넣어 주세요."; return; }
+      const on = form.elements.billOn.checked, bv = (k) => (on ? form.elements[k].value.trim() : "");
+      if (on && (!bv("billName") || !bv("billBiz"))) { err.textContent = "본사 상호와 사업자번호를 넣어 주세요."; return; }
       btn.disabled = true;
       try {
         const { profile, cert } = await PF.read(form);
         profile.memo = form.elements.memo.value.trim();
+        profile.bill = { name: bv("billName"), biz: bv("billBiz"), ceo: bv("billCeo"), addr: bv("billAddr") };
         const key = window.AdminKey.get();
         if (isNew) {
           profile.email = form.elements.email.value.trim().toLowerCase();
@@ -256,6 +273,7 @@
           try { sessionStorage.setItem(INIT_PW, pw0); } catch {}
           const r = await API.createAccount(profile, form.elements.grade.value, cert, key, pw0);
           state.list.push(r.account);
+          document.dispatchEvent(new CustomEvent("accounts-changed"));
           d.close();
           state.filter = "approved";
           for (const x of document.querySelectorAll(".acc-seg button")) x.setAttribute("aria-pressed", x.dataset.af === "approved");
@@ -263,6 +281,7 @@
           showPw(r.account, r.password);
         } else {
           Object.assign(v, await API.updateAccount(v.id, profile, cert, key));
+          document.dispatchEvent(new CustomEvent("accounts-changed"));
           d.close(); render();
           toast(`${v.company} 정보를 저장했어요`);
         }

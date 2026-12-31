@@ -87,8 +87,10 @@
   // ---- 입력값 ----
   let doc = { date: "", branch: "", note: "" };
   let recvKey = "";
+  const billMap = {}; // 상호 → 본사 이름으로 발행할 때의 공급받는자 정보
   const supplier = () => load(KEY.s, {});
-  const receiver = () => (load(KEY.r, {})[recvKey] || {});
+  // 이 컴퓨터에서 고친 내용이 먼저, 없으면 거래처에 적어 둔 명세서용 본사 정보
+  const receiver = () => (load(KEY.r, {})[recvKey] || billMap[recvKey] || {});
   function info() {
     const r = receiver();
     return { s: supplier(), r: Object.assign({ name: recvKey }, r), d: doc };
@@ -143,6 +145,9 @@
   const telFmt = (t) => { const d = String(t || "").replace(/\D/g, ""); return /^01\d{8,9}$/.test(d) ? d.replace(/^(\d{3})(\d{3,4})(\d{4})$/, "$1-$2-$3") : String(t || ""); };
   let acctLoaded = false;
   const acctMap = {}; // 상호 → { email, tel } (발행할 때 받는 메일 · 번호로 써요)
+  // 본사 이름으로 발행할 때는 그 지점에 적어 둔 메일 · 번호로 가요
+  const acctOf = (company) => ((billMap[recvKey] || {}).name === company && acctMap[recvKey]) || acctMap[company] || {};
+  document.addEventListener("accounts-changed", () => { acctLoaded = false; });
   async function loadAccounts() {
     if (acctLoaded) return;
     const API = window.OrderAPI, K = window.AdminKey;
@@ -152,14 +157,26 @@
       acctLoaded = true;
       const b = book(), hide = load(HIDE, []);
       let added = 0;
+      for (const n of Object.keys(billMap)) delete billMap[n];
       for (const a of accounts || []) {
         const n = String(a.company || "").trim();
         if (n) acctMap[n] = { email: String(a.taxEmail || a.email || "").trim(), tel: telFmt(a.phone), taxTel: a.taxPhone ? telFmt(a.taxPhone) : "" };
+        if (n && a.bill && a.bill.name) {
+          const hq = a.bill.name, e = pickR({ biz: a.bill.biz, name: hq, ceo: a.bill.ceo, addr: a.bill.addr, tel: telFmt(a.taxPhone || a.phone), person: a.taxPerson || a.person });
+          billMap[n] = e;
+          // 본사 이름으로 받은 발주도 같은 정보로
+          if (!billMap[hq]) billMap[hq] = e;
+          if (!acctMap[hq]) acctMap[hq] = acctMap[n];
+          if (!b[hq]) { b[hq] = e; added++; }
+          continue;
+        }
         if (!n || SKIP.includes(n) || hide.includes(n) || b[n]) continue;
         b[n] = pickR({ biz: a.bizNo, name: n, ceo: a.ceo, addr: [a.addr, a.addr2].filter(Boolean).join("\n"), tel: telFmt(a.phone), person: a.person });
         added++;
       }
       if (added) { save(BOOK, b); renderBook(); }
+      // 열려 있는 명세서에 본사 정보를 바로 넣어요 (이 컴퓨터에서 고친 내용이 있으면 그대로)
+      if (state.stmt && billMap[recvKey] && !load(KEY.r, {})[recvKey]) { fillForm(); draw(); }
     } catch {}
   }
 
@@ -205,7 +222,7 @@
     else if (g === "r") {
       // 상호 칸에서 저장한 업체를 골랐으면(목록 선택) 나머지 칸을 채워요
       if (k === "name" && !(e instanceof InputEvent && e.inputType !== "insertReplacementText") && book()[el.value.trim()]) { recall(el.value.trim()); return; }
-      const all = load(KEY.r, {}); all[recvKey] = Object.assign({}, all[recvKey], { [k]: el.value }); save(KEY.r, all);
+      const all = load(KEY.r, {}); all[recvKey] = Object.assign({}, receiver(), { [k]: el.value }); save(KEY.r, all);
     }
     else { doc[k] = el.value; if (k === "note") save(KEY.note, el.value); }
     draw();
@@ -561,7 +578,7 @@
     const { s, r } = info();
     const company = String(r.name || recvKey || "").trim();
     if (!company) { toast("공급받는자 상호를 먼저 넣어 주세요"); $("#stmtForm").open = true; return; }
-    const saved = load(MAIL_BOOK, {})[company] || {}, acc = acctMap[company] || {};
+    const saved = load(MAIL_BOOK, {})[company] || {}, acc = acctOf(company);
     iss = { company, lastShip: "", v: { company, person: String(s.person || "박희준").trim(), amount: won(model.tot.amount), bank: bankLine() } };
     $i("issSum").textContent = `${company} · 발주 ${model.orders.length}건 · ${won(model.tot.amount)}`;
     // 받는 메일 · 번호: 가입한 거래처 정보가 먼저, 없으면 그 업체에 마지막으로 보낸 곳 (시험으로 고쳐 보낸 주소는 남기지 않아요)
@@ -580,7 +597,7 @@
     if (!acctLoaded) {
       const to0 = $i("issTo").value, tel0 = $i("issTel").value;
       loadAccounts().then(() => { // 거래처 정보를 늦게 받아 왔으면, 아직 손대지 않은 칸만 바꿔요
-        const a = acctMap[company] || {};
+        const a = acctOf(company);
         if (!iss || iss.company !== company) return;
         if (a.email && $i("issTo").value === to0) $i("issTo").value = a.email;
         if ($i("issTel").value === tel0 && (a.taxTel || (a.tel && !r.tel))) $i("issTel").value = a.taxTel || a.tel;
@@ -671,7 +688,7 @@
         fromName: "삼묘상점", company: iss.company, shipDate: ship, amount: model.tot.amount, orders: model.orders.map((o) => o.id),
       }, window.AdminKey.get());
       // 가입하지 않은 업체만 보낸 곳을 기억해요. 우리 주소(시험 발송)로 보낸 건 기억하지 않아요
-      if (!(acctMap[iss.company] || {}).email && !ownOnly(to)) {
+      if (!acctOf(iss.company).email && !ownOnly(to)) {
         const mb = load(MAIL_BOOK, {}); mb[iss.company] = { to, tel: $i("issTel").value.trim() }; save(MAIL_BOOK, mb);
       }
       save(CC_KEY, cc);
