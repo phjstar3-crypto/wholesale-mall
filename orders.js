@@ -343,7 +343,7 @@
   on(".seg", "click", (e) => {
     const b = e.target.closest("button[data-f]"); if (!b) return;
     state.filter = b.dataset.f;
-    for (const x of document.querySelectorAll(".seg button")) x.setAttribute("aria-pressed", x === b);
+    for (const x of e.currentTarget.querySelectorAll("button")) x.setAttribute("aria-pressed", x === b);
     render();
   });
   on("#q", "input", (e) => { state.q = e.target.value; render(); });

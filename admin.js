@@ -8,7 +8,10 @@
   const { esc } = window.OrderDoc;
   const toast = (m) => window.toast(m);
   // grades: 저장된 등급, draft: 고치는 중인 등급 [{ name, rate(%), isDefault, from }]
-  const state = { list: [], grades: [], draft: [], dirty: false, filter: "pending", tab: "orders" };
+  const state = { list: [], grades: [], draft: [], dirty: false, filter: "pending", region: "all", tab: "orders" };
+  // 국내 · 해외로 나눠 보기 (나라가 비어 있으면 국내)
+  const inRegion = (a, r) => r === "all" || (r === "abroad") === PF.abroad(a.country);
+  const REGION = { all: "전체", home: "국내", abroad: "해외" };
   const pct = (r) => Math.round(r * 1000) / 10;
   // 오늘 · 어제 · 12월 20일 + 시각 (올해가 아니면 연도까지)
   const near = (iso) => {
@@ -109,7 +112,13 @@
       const n = state.list.filter((a) => a.status === b.dataset.af).length;
       b.textContent = `${{ pending: "승인 대기", approved: "승인", stopped: "정지" }[b.dataset.af]} ${n}`;
     }
-    const rows = state.list.filter((a) => a.status === state.filter)
+    // 국내 · 해외 숫자는 지금 보는 상태(승인 대기 · 승인 · 정지) 안에서 세요
+    const inStatus = state.list.filter((a) => a.status === state.filter);
+    for (const b of document.querySelectorAll(".acc-region button")) {
+      b.textContent = `${REGION[b.dataset.rg]} ${inStatus.filter((a) => inRegion(a, b.dataset.rg)).length}`;
+      b.setAttribute("aria-pressed", b.dataset.rg === state.region);
+    }
+    const rows = inStatus.filter((a) => inRegion(a, state.region))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     $("#accList").innerHTML = rows.length ? rows.map((a) => `
       <div class="acc-row" data-id="${esc(a.id)}">
@@ -129,7 +138,7 @@
           ${a.status === "stopped" ? `<button type="button" data-act="approved">다시 승인</button>` : ""}
         </div>
       </div>`).join("")
-      : `<p class="list-empty">${{ pending: "승인을 기다리는 가입 신청이 없어요", approved: "승인한 거래처가 없어요", stopped: "정지한 거래처가 없어요" }[state.filter]}</p>`;
+      : `<p class="list-empty">${state.region === "all" ? "" : `${REGION[state.region]} 업체 중에 `}${{ pending: "승인을 기다리는 가입 신청이 없어요", approved: "승인한 거래처가 없어요", stopped: "정지한 거래처가 없어요" }[state.filter]}</p>`;
     renderGrades();
   }
 
@@ -171,6 +180,11 @@
     if (tab === "accounts") load();
   }
   $(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); });
+  $(".acc-region").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-rg]"); if (!b) return;
+    state.region = b.dataset.rg;
+    render();
+  });
   $(".acc-seg").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-af]"); if (!b) return;
     state.filter = b.dataset.af;
@@ -276,6 +290,7 @@
           document.dispatchEvent(new CustomEvent("accounts-changed"));
           d.close();
           state.filter = "approved";
+          if (!inRegion(r.account, state.region)) state.region = "all";   // 방금 등록한 곳이 목록에 보이게
           for (const x of document.querySelectorAll(".acc-seg button")) x.setAttribute("aria-pressed", x.dataset.af === "approved");
           render();
           showPw(r.account, r.password);

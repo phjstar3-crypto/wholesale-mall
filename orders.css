@@ -193,6 +193,7 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .acc-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .acc-head h2 { margin: 0; font-size: 20px; }
 .acc-seg { margin: 0 0 0 auto; min-width: 300px; }
+.acc-region { width: 300px; max-width: 100%; margin: 14px 0 4px; }
 .acc-row { display: flex; align-items: center; gap: 16px; padding: 16px 4px; border-bottom: 1px solid var(--line); }
 .acc-row:last-child { border-bottom: 0; }
 .acc-who { flex: 1; min-width: 0; display: grid; gap: 3px; }
@@ -238,6 +239,7 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
   .acc-row { flex-direction: column; align-items: stretch; }
   .acc-act button { flex: 1; }
   .acc-seg { min-width: 0; width: 100%; margin: 0; }
+  .acc-region { width: 100%; }
 }
 
 /* ---------- 휴대폰: 로그인 창 · 주문서 표 ---------- */
