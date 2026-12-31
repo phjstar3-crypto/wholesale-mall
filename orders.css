@@ -61,6 +61,13 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .row:hover { background: var(--fill-2); }
 .row:active { transform: none; }
 .row.on { background: var(--accent-soft); }
+/* 관리자 목록: 발송 완료한 발주는 흐리게 (누르거나 고른 줄은 또렷하게) */
+.row.sent { background: #ecebe9; }
+.row.sent .dot, .row.sent .who, .row.sent .amt { opacity: .45; }
+.row.sent:hover { background: #e4e2df; }
+.row.sent.on { background: var(--accent-soft); }
+.row.sent:hover > *, .row.sent.on > * { opacity: 1; }
+.row + .row { margin-top: 4px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .dot.new { background: var(--accent); }
 .dot.ok { background: var(--line); }

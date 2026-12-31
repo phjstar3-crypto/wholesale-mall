@@ -154,7 +154,7 @@
           <h3>${D.dateLabel(items[0].createdAt)}${D.dateKey(items[0].createdAt) === today ? ' <em>오늘</em>' : ""}
             <span>${items.length}건 · ${sumText(items)}</span></h3>
           ${items.map((o) => `${checks ? `<div class="pick-item${allIssued(o) ? " all-iss" : ""}">` : ""}
-            <button type="button" class="row${state.pick ? (state.pick.has(o.id) ? " picked" : "") : state.sel === o.id ? " on" : ""}" data-id="${esc(o.id)}"${state.pick ? ` aria-pressed="${state.pick.has(o.id)}"` : ""}>
+            <button type="button" class="row${state.pick ? (state.pick.has(o.id) ? " picked" : "") : `${ADMIN && o.status === "shipped" && !o.request ? " sent" : ""}${state.sel === o.id ? " on" : ""}`}" data-id="${esc(o.id)}"${state.pick ? ` aria-pressed="${state.pick.has(o.id)}"` : ""}>
               ${state.pick ? `<span class="pick-box" aria-hidden="true"></span>` : `<span class="dot ${rowCls(o)}" aria-hidden="true"></span>`}
               <span class="who"><b>${esc(ADMIN ? o.customer.company : o.id)}</b><small>${D.timeLabel(o.createdAt)}${ADMIN ? ` · ${esc(o.id)}` : ""} · ${o.totals.kinds}종${o.hidden ? "" : ` ${num(o.totals.qty)}개`}</small></span>
               <span class="amt"><b>${D.totalText(o)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
