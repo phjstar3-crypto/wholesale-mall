@@ -8,7 +8,23 @@
   const { esc } = window.OrderDoc;
   const toast = (m) => window.toast(m);
   // grades: 저장된 등급, draft: 고치는 중인 등급 [{ name, rate(%), isDefault, from }]
-  const state = { list: [], grades: [], draft: [], dirty: false, filter: "pending", region: "all", tab: "orders" };
+  const state = { list: [], grades: [], draft: [], dirty: false, filter: "pending", region: "all", tab: "orders", open: "", gradeOpen: false };
+  // 잠금: 등급 · 사입가 노출은 🔒를 눌러 푼 거래처 한 곳만(state.open), 등급표는 gradeOpen 일 때만 바꿀 수 있어요
+  const LOCK_MS = 60000;
+  let lockTimer = 0;
+  const lockBtn = (open, name) => `<button type="button" class="lock-btn${open ? " open" : ""}" data-lock aria-pressed="${!open}" aria-label="${name} 등급 · 사입가 ${open ? "잠그기" : "잠금 풀기"}" title="${open ? "누르면 다시 잠가요" : "누르면 등급 · 사입가 노출을 바꿀 수 있어요"}">${open ? "🔓 풀림" : "🔒 잠금"}</button>`;
+  // 목록을 새로 그리지 않고 칸만 잠그고 풀어요
+  function setOpen(id) {
+    clearTimeout(lockTimer);
+    state.open = id || "";
+    if (state.open) lockTimer = setTimeout(() => setOpen(""), LOCK_MS);
+    for (const box of document.querySelectorAll("#accList .acc-lock")) {
+      const open = box.closest(".acc-row").dataset.id === state.open;
+      for (const s of box.querySelectorAll("select")) s.disabled = !open;
+      const b = box.querySelector("[data-lock]");
+      if (b.classList.contains("open") !== open) { const f = document.activeElement === b; b.outerHTML = lockBtn(open, esc(box.dataset.name)); if (f) box.querySelector("[data-lock]").focus(); }
+    }
+  }
   // 국내 · 해외로 나눠 보기 (나라가 비어 있으면 국내)
   const inRegion = (a, r) => r === "all" || (r === "abroad") === PF.abroad(a.country);
   const REGION = { all: "전체", home: "국내", abroad: "해외" };
@@ -32,7 +48,7 @@
   }
 
   async function load() {
-    if (!window.AdminKey.get() || window.AdminKey.isStaff()) { state.list = []; state.grades = []; resetDraft(); render(); return; }   // 직원은 거래처 관리를 못 써요
+    if (!window.AdminKey.get() || window.AdminKey.isStaff()) { state.list = []; state.grades = []; state.gradeOpen = false; setOpen(""); resetDraft(); render(); return; }   // 직원은 거래처 관리를 못 써요
     try {
       const r = await API.accounts(window.AdminKey.get());
       state.list = r.accounts; state.grades = r.grades;
@@ -47,23 +63,37 @@
     state.dirty = false;
   }
   function renderGrades() {
-    const box = $("#gradeList");
+    const box = $("#gradeList"), off = state.gradeOpen ? "" : " disabled";
     if (!state.grades.length && !state.draft.length) {
       box.innerHTML = `<p class="list-empty">${window.AdminKey.get() ? "등급을 불러오는 중이에요 (Apps Script를 새 버전으로 배포해야 보여요)" : "관리자 로그인 후 볼 수 있어요"}</p>`;
     } else {
       const count = (name) => state.list.filter((a) => a.status !== "stopped" && a.grade === name).length;
       box.innerHTML = state.draft.map((g, i) => `
         <div class="grade-row" data-i="${i}">
-          <input type="text" data-f="name" maxlength="20" value="${esc(g.name)}" aria-label="등급 이름" placeholder="등급 이름" />
-          <label class="pct">소비자가의 <input type="number" data-f="rate" min="1" max="100" step="0.5" inputmode="decimal" value="${esc(g.rate)}" aria-label="${esc(g.name)} 사입가 비율" /> %</label>
-          <label class="def"><input type="radio" name="gradeDefault" data-f="def"${g.isDefault ? " checked" : ""} /> 신규 기본</label>
+          <input type="text" data-f="name"${off} maxlength="20" value="${esc(g.name)}" aria-label="등급 이름" placeholder="등급 이름" />
+          <label class="pct">소비자가의 <input type="number" data-f="rate"${off} min="1" max="100" step="0.5" inputmode="decimal" value="${esc(g.rate)}" aria-label="${esc(g.name)} 사입가 비율" /> %</label>
+          <label class="def"><input type="radio" name="gradeDefault" data-f="def"${off}${g.isDefault ? " checked" : ""} /> 신규 기본</label>
           <span class="cnt">${g.from ? `거래처 ${count(g.from)}곳` : "새 등급"}</span>
-          <button type="button" class="del" data-del${state.draft.length < 2 ? " disabled" : ""}>삭제</button>
+          <button type="button" class="del" data-del${state.draft.length < 2 ? " disabled" : off}>삭제</button>
         </div>`).join("");
     }
-    $("#gradeSave").disabled = !state.dirty;
-    $("#gradeAdd").disabled = !state.grades.length;
+    $("#gradeSave").disabled = !state.dirty || !state.gradeOpen;
+    $("#gradeAdd").disabled = !state.grades.length || !state.gradeOpen;
+    const lb = $("#gradeLock");
+    lb.disabled = !state.grades.length;
+    lb.textContent = state.gradeOpen ? "🔓 풀림" : "🔒 잠금";
+    lb.title = state.gradeOpen ? "누르면 다시 잠가요" : "누르면 등급 이름 · 비율을 바꿀 수 있어요";
+    lb.setAttribute("aria-pressed", !state.gradeOpen);
+    lb.classList.toggle("open", state.gradeOpen);
   }
+  $("#gradeLock").addEventListener("click", () => {
+    if (state.gradeOpen && state.dirty) {
+      if (!confirm("저장하지 않은 등급 변경이 있어요. 되돌리고 잠글까요?")) return;
+      resetDraft();
+    }
+    state.gradeOpen = !state.gradeOpen;
+    renderGrades();
+  });
   $("#gradeList").addEventListener("input", (e) => {
     const row = e.target.closest(".grade-row"); if (!row) return;
     const g = state.draft[Number(row.dataset.i)], f = e.target.dataset.f;
@@ -98,7 +128,7 @@
     b.disabled = true;
     try {
       state.grades = await API.saveGrades(list, window.AdminKey.get());
-      state.dirty = false;
+      state.dirty = false; state.gradeOpen = false;   // 저장하면 다시 잠가요
       await load();
       toast("사입가 등급을 저장했어요. 거래처 화면은 다음에 열 때 바뀌어요");
     } catch (err) { onKeyError(err); b.disabled = false; }
@@ -130,9 +160,9 @@
         </div>
         <div class="acc-act">
           <button type="button" data-act="info">정보</button>
-          ${state.grades.length && a.status !== "stopped" ? `<label class="acc-grade">등급 <select data-grade aria-label="${esc(a.company)} 등급">${state.grades.map((g) =>
+          ${a.status !== "stopped" && (state.grades.length || !PF.abroad(a.country)) ? `<span class="acc-lock" data-name="${esc(a.company)}">` : ""}${state.grades.length && a.status !== "stopped" ? `<label class="acc-grade">등급 <select data-grade${a.id === state.open ? "" : " disabled"} aria-label="${esc(a.company)} 등급">${state.grades.map((g) =>
             `<option value="${esc(g.name)}"${g.name === a.grade ? " selected" : ""}>${esc(g.name)} · ${pct(g.rate)}%</option>`).join("")}</select></label>` : ""}
-          ${a.status !== "stopped" && !PF.abroad(a.country) ? `<label class="acc-grade" title="숨김: 이 거래처 화면에서 사입가 · 비율(%)을 빼고 상품에 소비자가만 보여요. 주문서에는 금액 없이 수량만 나와요. 발주 금액은 그대로 등급 비율로 계산돼요">사입가 <select data-hide${a.hidePrice ? ` class="on"` : ""} aria-label="${esc(a.company)} 사입가 노출"><option value="">노출</option><option value="1"${a.hidePrice ? " selected" : ""}>숨김</option></select></label>` : ""}
+          ${a.status !== "stopped" && !PF.abroad(a.country) ? `<label class="acc-grade" title="숨김: 이 거래처 화면에서 사입가 · 비율(%)을 빼고 상품에 소비자가만 보여요. 주문서에는 금액 없이 수량만 나와요. 발주 금액은 그대로 등급 비율로 계산돼요">사입가 <select data-hide${a.id === state.open ? "" : " disabled"}${a.hidePrice ? ` class="on"` : ""} aria-label="${esc(a.company)} 사입가 노출"><option value="">노출</option><option value="1"${a.hidePrice ? " selected" : ""}>숨김</option></select></label>` : ""}${a.status !== "stopped" && (state.grades.length || !PF.abroad(a.country)) ? `${lockBtn(a.id === state.open, esc(a.company))}</span>` : ""}
           ${a.status === "pending" ? `<button type="button" class="primary" data-act="approved">승인</button><button type="button" data-act="stopped">거절</button>` : ""}
           ${a.status === "approved" ? `<button type="button" data-act="reset">비밀번호 초기화</button>${seenHtml(a)}<button type="button" data-act="stopped">이용 정지</button>` : ""}
           ${a.status === "stopped" ? `<button type="button" data-act="approved">다시 승인</button>` : ""}
@@ -142,7 +172,13 @@
     renderGrades();
   }
 
-  // ---- 거래처 등급 바꾸기 (고르면 바로 저장) ----
+  $("#accList").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-lock]"); if (!b) return;
+    const id = b.closest(".acc-row").dataset.id;
+    setOpen(id === state.open ? "" : id);
+  });
+
+  // ---- 거래처 등급 바꾸기 (고르면 바로 저장하고 다시 잠가요) ----
   $("#accList").addEventListener("change", async (e) => {
     const hs = e.target.closest("select[data-hide]");
     if (hs) {   // 사입가 노출 · 숨김 (고르면 바로 저장)
@@ -152,9 +188,10 @@
       try {
         Object.assign(a, await API.setHidePrice(a.id, hs.value === "1", window.AdminKey.get()));
         toast(a.hidePrice ? `${a.company} 화면에서 사입가를 숨겼어요. 주문서에는 수량만 보여요` : `${a.company} 화면에 사입가 · 비율을 다시 보여요`);
+        if (state.open === a.id) setOpen("");
         render();
       } catch (err) { hs.value = before; onKeyError(err); }
-      finally { hs.disabled = false; }
+      finally { hs.disabled = state.open !== a.id; }
       return;
     }
     const sel = e.target.closest("select[data-grade]"); if (!sel) return;
@@ -165,13 +202,16 @@
     try {
       Object.assign(a, await API.setGrade(id, sel.value, window.AdminKey.get()));
       toast(`${a.company}을(를) ${a.grade} 등급으로 바꿨어요`);
+      if (state.open === id) setOpen("");
       renderGrades();
     } catch (err) { sel.value = before; onKeyError(err); }
-    finally { sel.disabled = false; }
+    finally { sel.disabled = state.open !== id; }
   });
 
   // ---- 탭 ----
   function showTab(tab) {
+    setOpen("");   // 탭을 옮기면 다시 잠가요
+    if (!state.dirty) state.gradeOpen = false;
     state.tab = tab;
     for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
     $("#ordersView").hidden = tab !== "orders";

@@ -521,6 +521,12 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .grade-actions button { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
 .acc-grade { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .acc-grade select { height: 40px; border: 0; border-radius: 12px; background: #e9f0f7; color: #1e4d76; font-weight: 600; font-size: 14px; padding: 0 10px; }
+.acc-lock { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.acc-grade select:disabled { opacity: .6; cursor: not-allowed; }
+.acc-grade select.on:disabled { opacity: 1; }
+.grade-row input:disabled { opacity: .6; cursor: not-allowed; }
+.lock-btn, .acc-act .lock-btn { flex: none; height: 40px; padding: 0 12px; border-radius: 12px; font-size: 13px; font-weight: 600; white-space: nowrap; background: var(--fill); color: var(--muted); }
+.lock-btn.open, .acc-act .lock-btn.open { background: #fff4d6; color: #8a6100; }
 
 /* 관리자: 거래처 등록 · 정보 */
 .acc-add { flex: none; width: auto; height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
@@ -543,8 +549,9 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
   .acc-panel { padding: 20px 16px; }
   .acc-act { max-width: none; justify-content: stretch; }
   .acc-act button { flex: 1 1 0; min-width: 0; padding: 0 10px; }
-  .acc-grade { order: -1; flex: 1 1 100%; }
-  .acc-grade select { flex: 1; }
+  .acc-lock { order: -1; flex: 1 1 100%; }
+  .acc-lock .acc-grade { flex: 1 1 130px; min-width: 0; }
+  .acc-grade select { flex: 1; min-width: 0; }
   .acc-add { order: 3; flex: 1 1 100%; }
 }
 
