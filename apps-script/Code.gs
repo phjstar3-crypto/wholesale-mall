@@ -41,9 +41,12 @@ const HEADERS = ['발주번호', '발주일시', '상태', '업체명', '담당�
 const COL = { id: 1, at: 2, status: 3, company: 4, person: 5, phone: 6, kinds: 7, qty: 8, amount: 9, confirmedAt: 10, json: 11, account: 12, edit: 13 };
 const STATUS_LABEL = { new: '확인 전', confirmed: '확인 완료', shipped: '발송 완료' };
 const ACC_HEADERS = ['아이디 (메일)', '상호', '담당자', '연락처', '상태', '가입일시', '승인일시', '메모', '(비밀번호 확인용 1)', '(비밀번호 확인용 2)', '등급',
-  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가', '최근 접속', '정산 담당자 (비어 있으면 담당자와 같음)', '정산 담당자 연락처'];
+  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가', '최근 접속', '정산 담당자 (비어 있으면 담당자와 같음)', '정산 담당자 연락처',
+  '명세서용 본사 상호', '명세서용 본사 사업자번호', '명세서용 본사 대표', '명세서용 본사 주소'];
 const AC = { id: 1, company: 2, person: 3, phone: 4, status: 5, at: 6, approvedAt: 7, memo: 8, salt: 9, hash: 10, grade: 11,
-  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23, lastAt: 24, taxPerson: 25, taxPhone: 26 };
+  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23, lastAt: 24, taxPerson: 25, taxPhone: 26, bill: 27 };
+// 거래명세서를 본사 이름으로 발행하는 거래처(지점)의 본사 정보. 관리자만 고치고, 상호가 비어 있으면 거래처 정보 그대로 발행해요
+const BILL = [['name', 60], ['biz', 20], ['ceo', 30], ['addr', 200]];
 const SEEN_GAP = 5 * 60000;   // 최근 접속은 5분에 한 번만 적어요
 // 가입할 수 있는 나라 (상품 시트 '글로벌 국가' 목록과 같은 이름). 비어 있으면 대한민국이에요.
 // 가입 화면에 보이는 나라는 config.js 의 countries 에서 정해요
@@ -1092,6 +1095,8 @@ function acc_(r) {
     hidePrice: !!String(v[AC.hidePrice - 1] == null ? '' : v[AC.hidePrice - 1]).trim(),
     country: String(v[AC.country - 1] == null ? '' : v[AC.country - 1]).trim() || HOME };
   Object.keys(PROFILE).forEach(function (k) { a[k] = String(v[PROFILE[k][0] - 1] == null ? '' : v[PROFILE[k][0] - 1]).trim(); });
+  a.bill = {};
+  BILL.forEach(function (b, i) { const x = v[AC.bill - 1 + i]; a.bill[b[0]] = String(x == null ? '' : x).trim(); });
   return a;
 }
 /** 비어 있는 필수 정보 이름들 */
@@ -1107,6 +1112,7 @@ function pub_(a, admin) {
   Object.keys(PROFILE).forEach(function (k) { o[k] = a[k]; });
   o.hidePrice = !!a.hidePrice;
   o.country = a.country;
+  if (admin || STAFF_) o.bill = a.bill;   // 거래명세서를 만드는 관리자 · 직원에게만
   if (a.hidePrice && !admin) o.grade = '';   // 사입가를 숨긴 거래처에는 등급 이름도 안 보여요
   if (admin) { o.certUrl = a.cert; o.memo = a.memo; o.agreedAt = a.agreedAt; o.lastAt = a.lastAt; }
   return o;
@@ -1165,6 +1171,13 @@ function cleanProfile_(p, country) {
 }
 function writeProfile_(sh, row, p) {
   Object.keys(p).forEach(function (k) { sh.getRange(row, PROFILE[k][0]).setValue(text_(p[k])); });
+}
+
+/** 관리자: 명세서용 본사 정보 (상호를 비우면 네 칸 모두 비워요) */
+function writeBill_(sh, row, bill) {
+  if (!bill) return;
+  const on = !!clean_(bill.name, 60);
+  sh.getRange(row, AC.bill, 1, BILL.length).setValues([BILL.map(function (b) { return on ? text_(clean_(bill[b[0]], b[1])) : ''; })]);
 }
 
 /** 사업자등록증 저장 → 드라이브 파일 주소. cert = { name, type, data(base64) } */
@@ -1322,6 +1335,7 @@ function createAccount_(profile, grade, cert, password) {
     sh.appendRow(newRow_(id, ACC_LABEL.approved, new Date(), salt, hash_(salt, pw), g.name, url, '임시 비밀번호'));
     const row = sh.getLastRow();
     writeProfile_(sh, row, p);
+    writeBill_(sh, row, profile && profile.bill);
     sh.getRange(row, AC.country).setValue(country);
     if (profile && profile.memo) sh.getRange(row, AC.memo).setValue(text_(clean_(profile.memo, 200)));
     SpreadsheetApp.flush();
@@ -1339,6 +1353,7 @@ function adminUpdate_(id, profile, cert) {
   try {
     const sh = accSheet_();
     writeProfile_(sh, a.row, p);
+    writeBill_(sh, a.row, profile && profile.bill);
     if (country !== a.country) sh.getRange(a.row, AC.country).setValue(country);
     if (profile && 'memo' in profile) sh.getRange(a.row, AC.memo).setValue(text_(clean_(profile.memo, 200)));
     if (cert && cert.data) sh.getRange(a.row, AC.cert).setValue(saveCert_(a.id, p.company || a.company, cert));
