@@ -26,7 +26,7 @@
  *  - setLink        : 상품 자세히 보기 링크(스마트스토어) 넣기 / 고치기 / 지우기
  *  - setGrade / saveGrades : 거래처 등급 바꾸기 / 등급 목록('사입가 등급' 탭) 저장
  *  - sendStatement  : 거래명세서 발행 — PDF를 첨부해 메일 보내기 ('명세서 발송' 탭에 기록)
- *  - setIssued        : 발주마다 거래명세서 · 세금계산서 발행 체크 ('발행 체크' 탭, 직원도 가능)
+ *  - setIssued        : 발주마다 거래명세서 · 세금계산서 (해외: 인보이스 · 입금 확인) 체크 ('발행 체크' 탭, 직원도 가능)
  *  - sendInvoice    : 해외 인보이스 발행 ('인보이스 발송' 탭에 기록). invoiceInfo / saveInvoiceInfo : 우리 주소 · 입금 계좌 · 서명 (숨긴 '인보이스 설정' 탭)
  * 사입가는 거래처 등급의 비율(예: VIP 50%, 일반 60%)로 정해지고, 발주를 받을 때 서버에서 다시 계산해요.
  *
@@ -789,11 +789,11 @@ function sendStatement_(m) {
   return { sentAt: new Date().toISOString(), to: r.to, from: r.from, issued: issued };
 }
 
-// ---------- 발행 체크 (거래명세서 · 세금계산서) ----------
+// ---------- 발행 체크 (국내: 거래명세서 · 세금계산서, 해외: 인보이스 · 입금 확인) ----------
 // '발행 체크' 탭 한 줄 = 발주 하나. 칸이 비어 있지 않으면 체크된 것으로 봐요 (시트에서 직접 지우거나 적어도 돼요). 거래처 화면에는 보내지 않아요.
 const ISSUE_SHEET = '발행 체크';
-const ISSUE_HEADERS = ['발주번호', '업체명', '거래명세서 발급 및 발송', '체크한 사람', '세금계산서 발행', '체크한 사람'];
-const ISSUE_COL = { stmt: 3, tax: 5 };
+const ISSUE_HEADERS = ['발주번호', '업체명', '거래명세서 발급 및 발송', '체크한 사람', '세금계산서 발행', '체크한 사람', '인보이스 발급 및 발송', '체크한 사람', '입금 확인', '체크한 사람'];
+const ISSUE_COL = { stmt: 3, tax: 5, inv: 7, paid: 9 };   // 시각 칸. 바로 오른쪽이 체크한 사람
 let ISSUED_ = null;
 function issued_() {
   if (ISSUED_) return ISSUED_;
@@ -801,15 +801,18 @@ function issued_() {
   const at = function (v) { return v instanceof Date ? v.toISOString() : String(v == null ? '' : v).trim(); };
   if (last > 1) sh.getRange(2, 1, last - 1, ISSUE_HEADERS.length).getValues().forEach(function (v, i) {
     const id = String(v[0] || '').trim();
-    if (id) out[id] = { stmt: at(v[2]), stmtBy: String(v[3] || ''), tax: at(v[4]), taxBy: String(v[5] || ''), row: i + 2 };
+    if (!id) return;
+    const x = out[id] = { row: i + 2 };
+    Object.keys(ISSUE_COL).forEach(function (k) { x[k] = at(v[ISSUE_COL[k] - 1]); x[k + 'By'] = String(v[ISSUE_COL[k]] || ''); });
   });
   return (ISSUED_ = out);
 }
 function issuedOf_(id) {
-  const x = issued_()[String(id)] || {};
-  return { stmt: x.stmt || '', stmtBy: x.stmtBy || '', tax: x.tax || '', taxBy: x.taxBy || '' };
+  const x = issued_()[String(id)] || {}, out = {};
+  Object.keys(ISSUE_COL).forEach(function (k) { out[k] = x[k] || ''; out[k + 'By'] = x[k + 'By'] || ''; });
+  return out;
 }
-/** 발주 여러 건을 한 번에 체크 · 해제 → { 발주번호: { stmt, stmtBy, tax, taxBy } } */
+/** 발주 여러 건을 한 번에 체크 · 해제 → { 발주번호: { stmt, stmtBy, tax, taxBy, inv, invBy, paid, paidBy } } */
 function setIssued_(ids, kind, on) {
   const col = Object.prototype.hasOwnProperty.call(ISSUE_COL, String(kind)) ? ISSUE_COL[kind] : 0;
   if (!col) throw new Error('알 수 없는 체크예요');
@@ -823,13 +826,12 @@ function setIssued_(ids, kind, on) {
     if (!ids.length) throw new Error('발주를 찾지 못했어요');
     const ss = book_();
     let sh = ss.getSheetByName(ISSUE_SHEET);
-    if (!sh) {
-      sh = ss.insertSheet(ISSUE_SHEET);
+    const fresh = !sh;
+    if (fresh) { sh = ss.insertSheet(ISSUE_SHEET); sh.setFrozenRows(1); }
+    if (fresh || String(sh.getRange(1, ISSUE_COL.paid).getValue()) !== ISSUE_HEADERS[ISSUE_COL.paid - 1]) {   // 새 탭이거나 해외 칸이 없던 예전 탭
       sh.getRange(1, 1, 1, ISSUE_HEADERS.length).setValues([ISSUE_HEADERS]).setFontWeight('bold').setBackground('#1E4D76').setFontColor('#FFFFFF');
-      sh.setFrozenRows(1);
       sh.setColumnWidths(1, ISSUE_HEADERS.length, 150);
-      sh.getRange('C:C').setNumberFormat('yyyy-mm-dd hh:mm');
-      sh.getRange('E:E').setNumberFormat('yyyy-mm-dd hh:mm');
+      ['C:C', 'E:E', 'G:G', 'I:I'].forEach(function (c) { sh.getRange(c).setNumberFormat('yyyy-mm-dd hh:mm'); });
     }
     const by = text_(STAFF_ ? STAFF_.name : '사장님'), now = new Date();
     ids.forEach(function (id) {
@@ -837,7 +839,7 @@ function setIssued_(ids, kind, on) {
       if (cur ? !!cur[kind] === on : !on) return;   // 이미 그 상태면 처음 체크한 시각을 그대로 둬요
       if (cur) sh.getRange(cur.row, col, 1, 2).setValues([on ? [now, by] : ['', '']]);
       else {
-        const row = [text_(id), text_(names[id]), '', '', '', ''];
+        const row = ISSUE_HEADERS.map(function (h, i) { return i === 0 ? text_(id) : i === 1 ? text_(names[id]) : ''; });
         row[col - 1] = now; row[col] = by;
         sh.appendRow(row);
         ISSUED_[id] = { row: sh.getLastRow() };
@@ -909,7 +911,9 @@ function sendInvoice_(m) {
     }
     sh.appendRow([new Date(), text_(no), text_(clean_(m.company, 60)), text_(r.to), text_(r.cc), text_(r.subject), text_(clean_(m.shipDate, 20)), Number(m.amount) || 0, text_(orders.join(', '))]);
   } catch (err) { logged = false; }
-  return { sentAt: new Date().toISOString(), to: r.to, from: r.from, logged: logged };
+  let issued = null;
+  if (m.mark === true) { try { issued = setIssued_(orders, 'inv', true); } catch (err) {} }   // 해외 거래처로 보냈으면 '인보이스 발급 및 발송'을 자동으로 체크
+  return { sentAt: new Date().toISOString(), to: r.to, from: r.from, logged: logged, issued: issued };
 }
 
 /** PDF를 첨부해 메일 보내기 → { to, cc, subject, from } */
