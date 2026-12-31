@@ -41,9 +41,9 @@ const HEADERS = ['발주번호', '발주일시', '상태', '업체명', '담당�
 const COL = { id: 1, at: 2, status: 3, company: 4, person: 5, phone: 6, kinds: 7, qty: 8, amount: 9, confirmedAt: 10, json: 11, account: 12, edit: 13 };
 const STATUS_LABEL = { new: '확인 전', confirmed: '확인 완료', shipped: '발송 완료' };
 const ACC_HEADERS = ['아이디 (메일)', '상호', '담당자', '연락처', '상태', '가입일시', '승인일시', '메모', '(비밀번호 확인용 1)', '(비밀번호 확인용 2)', '등급',
-  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가', '최근 접속'];
+  '사업자번호', '대표자명', '업태', '종목', '주소', '상세 주소', '세금계산서 메일', '사업자등록증', '비밀번호 변경 필요', '개인정보 동의', '사입가 숨김', '국가', '최근 접속', '정산 담당자 (비어 있으면 담당자와 같음)', '정산 담당자 연락처'];
 const AC = { id: 1, company: 2, person: 3, phone: 4, status: 5, at: 6, approvedAt: 7, memo: 8, salt: 9, hash: 10, grade: 11,
-  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23, lastAt: 24 };
+  bizNo: 12, ceo: 13, bizType: 14, bizItem: 15, addr: 16, addr2: 17, taxEmail: 18, cert: 19, mustChange: 20, agreed: 21, hidePrice: 22, country: 23, lastAt: 24, taxPerson: 25, taxPhone: 26 };
 const SEEN_GAP = 5 * 60000;   // 최근 접속은 5분에 한 번만 적어요
 // 가입할 수 있는 나라 (상품 시트 '글로벌 국가' 목록과 같은 이름). 비어 있으면 대한민국이에요.
 // 가입 화면에 보이는 나라는 config.js 의 countries 에서 정해요
@@ -1065,6 +1065,8 @@ const PROFILE = {
   company: [AC.company, 60, '상호'], person: [AC.person, 30, '담당자'], phone: [AC.phone, 30, '연락처'],
   bizNo: [AC.bizNo, 20, '사업자번호'], ceo: [AC.ceo, 30, '대표자명'], bizType: [AC.bizType, 100, '업태'], bizItem: [AC.bizItem, 200, '종목'],
   addr: [AC.addr, 120, '주소'], addr2: [AC.addr2, 80, '상세 주소'], taxEmail: [AC.taxEmail, 100, '세금계산서 메일'],
+  // 정산 담당자(세금계산서 · 입금). 비어 있으면 발주 담당자(person · phone)와 같은 사람이에요
+  taxPerson: [AC.taxPerson, 30, '정산 담당자'], taxPhone: [AC.taxPhone, 30, '정산 담당자 연락처'],
 };
 // 발주하려면 꼭 있어야 하는 정보 (사업자등록증 포함)
 const REQUIRED = ['company', 'person', 'phone', 'bizNo', 'ceo', 'bizType', 'bizItem', 'addr', 'taxEmail'];
