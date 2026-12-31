@@ -26,6 +26,7 @@
  *  - setLink        : 상품 자세히 보기 링크(스마트스토어) 넣기 / 고치기 / 지우기
  *  - setGrade / saveGrades : 거래처 등급 바꾸기 / 등급 목록('사입가 등급' 탭) 저장
  *  - sendStatement  : 거래명세서 발행 — PDF를 첨부해 메일 보내기 ('명세서 발송' 탭에 기록)
+ *  - setIssued        : 발주마다 거래명세서 · 세금계산서 발행 체크 ('발행 체크' 탭, 직원도 가능)
  *  - sendInvoice    : 해외 인보이스 발행 ('인보이스 발송' 탭에 기록). invoiceInfo / saveInvoiceInfo : 우리 주소 · 입금 계좌 · 서명 (숨긴 '인보이스 설정' 탭)
  * 사입가는 거래처 등급의 비율(예: VIP 50%, 일반 60%)로 정해지고, 발주를 받을 때 서버에서 다시 계산해요.
  *
@@ -116,6 +117,7 @@ function doPost(e) {
       case 'setAccount':    auth_(req.key); return json_({ ok: true, account: setAccount_(req.id, req.status) });
       case 'resetPassword': auth_(req.key); return json_({ ok: true, password: resetPassword_(req.id) });
       case 'sendStatement': auth_(req.key); return json_(Object.assign({ ok: true }, sendStatement_(req.mail)));
+      case 'setIssued':     auth_(req.key); return json_({ ok: true, issued: setIssued_([req.id], req.kind, req.on === true)[String(req.id)] });
       case 'invoiceInfo':   auth_(req.key); return json_({ ok: true, info: invoiceInfo_(), used: invoiceUsed_() });
       case 'saveInvoiceInfo': auth_(req.key); return json_({ ok: true, info: saveInvoiceInfo_(req.info) });
       case 'sendInvoice':   auth_(req.key); return json_(Object.assign({ ok: true }, sendInvoice_(req.mail)));
@@ -139,7 +141,7 @@ function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k
 // ---------- 직원 계정 (발주 처리만) ----------
 // 사장님은 관리자 키, 직원은 메일 + 비밀번호로 로그인해요. 직원이 로그인하면 'staff:토큰'을 관리자 키 자리에 써요.
 // 직원이 할 수 있는 일: 발주 보기 · 확인/발송 처리 · 수정 요청 처리 · 거래명세서 보내기 · 채팅 답장 (거래처 관리 · 등급 · 삭제는 사장님만)
-const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'saveShip', 'removeShip', 'resolveRequest', 'sendStatement', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
+const STAFF_OK = ['auth', 'adminOrders', 'adminData', 'status', 'saveShip', 'removeShip', 'resolveRequest', 'sendStatement', 'setIssued', 'invoiceInfo', 'sendInvoice', 'accounts', 'staffPassword', 'koreaList', 'chatRooms', 'chatOpen', 'chatReply', 'chatPhoto'];
 // 사장님이 직원마다 켜 줄 수 있는 일 (action → 직원 정보의 허용 칸). 켜 주지 않으면 못 써요
 const STAFF_PERMS = { setBest: 'best', setMoq: 'moq' };
 const STAFF_HOURS = 12;   // 직원 로그인 유지 시간
@@ -781,7 +783,71 @@ function sendStatement_(m) {
     sendSheet_().appendRow([new Date(), text_(clean_(m.company, 60)), text_(r.to), text_(r.cc), text_(r.subject), text_(clean_(m.shipDate, 20)),
       Number(m.amount) || 0, text_((Array.isArray(m.orders) ? m.orders : []).slice(0, 50).join(', '))]);
   } catch (err) {}
-  return { sentAt: new Date().toISOString(), to: r.to, from: r.from };
+  // 거래처로 보냈으면(시험 발송 제외) '거래명세서 발급 및 발송'을 자동으로 체크해요. 체크를 못 해도 메일은 이미 나갔으니 오류로 돌려주지 않아요
+  let issued = null;
+  if (m.mark === true && Array.isArray(m.orders)) { try { issued = setIssued_(m.orders.slice(0, 50), 'stmt', true); } catch (err) {} }
+  return { sentAt: new Date().toISOString(), to: r.to, from: r.from, issued: issued };
+}
+
+// ---------- 발행 체크 (거래명세서 · 세금계산서) ----------
+// '발행 체크' 탭 한 줄 = 발주 하나. 칸이 비어 있지 않으면 체크된 것으로 봐요 (시트에서 직접 지우거나 적어도 돼요). 거래처 화면에는 보내지 않아요.
+const ISSUE_SHEET = '발행 체크';
+const ISSUE_HEADERS = ['발주번호', '업체명', '거래명세서 발급 및 발송', '체크한 사람', '세금계산서 발행', '체크한 사람'];
+const ISSUE_COL = { stmt: 3, tax: 5 };
+let ISSUED_ = null;
+function issued_() {
+  if (ISSUED_) return ISSUED_;
+  const out = {}, sh = book_().getSheetByName(ISSUE_SHEET), last = sh ? sh.getLastRow() : 0;
+  const at = function (v) { return v instanceof Date ? v.toISOString() : String(v == null ? '' : v).trim(); };
+  if (last > 1) sh.getRange(2, 1, last - 1, ISSUE_HEADERS.length).getValues().forEach(function (v, i) {
+    const id = String(v[0] || '').trim();
+    if (id) out[id] = { stmt: at(v[2]), stmtBy: String(v[3] || ''), tax: at(v[4]), taxBy: String(v[5] || ''), row: i + 2 };
+  });
+  return (ISSUED_ = out);
+}
+function issuedOf_(id) {
+  const x = issued_()[String(id)] || {};
+  return { stmt: x.stmt || '', stmtBy: x.stmtBy || '', tax: x.tax || '', taxBy: x.taxBy || '' };
+}
+/** 발주 여러 건을 한 번에 체크 · 해제 → { 발주번호: { stmt, stmtBy, tax, taxBy } } */
+function setIssued_(ids, kind, on) {
+  const col = Object.prototype.hasOwnProperty.call(ISSUE_COL, String(kind)) ? ISSUE_COL[kind] : 0;
+  if (!col) throw new Error('알 수 없는 체크예요');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ISSUED_ = null;
+    const names = {}, out = {};
+    rows_().forEach(function (r) { names[String(r.values[COL.id - 1])] = String(r.values[COL.company - 1] || ''); });
+    ids = ids.map(String).filter(function (id) { return Object.prototype.hasOwnProperty.call(names, id); });
+    if (!ids.length) throw new Error('발주를 찾지 못했어요');
+    const ss = book_();
+    let sh = ss.getSheetByName(ISSUE_SHEET);
+    if (!sh) {
+      sh = ss.insertSheet(ISSUE_SHEET);
+      sh.getRange(1, 1, 1, ISSUE_HEADERS.length).setValues([ISSUE_HEADERS]).setFontWeight('bold').setBackground('#1E4D76').setFontColor('#FFFFFF');
+      sh.setFrozenRows(1);
+      sh.setColumnWidths(1, ISSUE_HEADERS.length, 150);
+      sh.getRange('C:C').setNumberFormat('yyyy-mm-dd hh:mm');
+      sh.getRange('E:E').setNumberFormat('yyyy-mm-dd hh:mm');
+    }
+    const by = text_(STAFF_ ? STAFF_.name : '사장님'), now = new Date();
+    ids.forEach(function (id) {
+      const cur = issued_()[id];
+      if (cur ? !!cur[kind] === on : !on) return;   // 이미 그 상태면 처음 체크한 시각을 그대로 둬요
+      if (cur) sh.getRange(cur.row, col, 1, 2).setValues([on ? [now, by] : ['', '']]);
+      else {
+        const row = [text_(id), text_(names[id]), '', '', '', ''];
+        row[col - 1] = now; row[col] = by;
+        sh.appendRow(row);
+        ISSUED_[id] = { row: sh.getLastRow() };
+      }
+    });
+    SpreadsheetApp.flush();
+    ISSUED_ = null;
+    ids.forEach(function (id) { out[id] = issuedOf_(id); });
+    return out;
+  } finally { lock.releaseLock(); }
 }
 
 // ---------- 해외 인보이스 ----------
@@ -1610,6 +1676,7 @@ function ships_() {
 }
 /** 주문에 출고 기록을 붙여요 (등록한 사람은 관리자 화면에만) */
 function withShips_(o, admin) {
+  if (o && admin) o = Object.assign({}, o, { issued: issuedOf_(o.id) });   // 발행 체크는 관리자 화면에만
   const list = o && ships_()[String(o.id)];
   if (!list || !list.length) return o;
   return Object.assign({}, o, { ships: list.map(function (s) {
