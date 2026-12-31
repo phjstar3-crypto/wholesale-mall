@@ -102,10 +102,44 @@
     return D.usd(us.reduce((a, o) => a + D.view(o).totals.amount, 0)) + (rest.length ? ` · ${won(krw(rest))}` : "");
   }
 
+  // ---- 발행 체크 (거래명세서 만들기에서 발주마다) ----
+  const ISSUE = { stmt: "거래명세서 발급 및 발송", tax: "세금계산서 발행" };
+  const issuing = new Set();   // 저장하는 중인 체크 (발주번호/종류)
+  function issueHtml(o) {
+    const v = o.issued || {};
+    return `<div class="iss" role="group" aria-label="${esc(o.id)} 발행 체크">${Object.keys(ISSUE).map((k) => {
+      const at = v[k] && !Number.isNaN(Date.parse(v[k])) ? D.whenLabel(v[k]) : "";
+      const tip = v[k] ? [at, v[`${k}By`]].filter(Boolean).join(" · ") : "";
+      return `<label${v[k] ? ` class="on"` : ""}${tip ? ` title="${esc(tip)}"` : ""}>${ISSUE[k]}<input type="checkbox" data-iss="${k}" data-id="${esc(o.id)}"${v[k] ? " checked" : ""}${issuing.has(`${o.id}/${k}`) ? " disabled" : ""}></label>`;
+    }).join("")}</div>`;
+  }
+  async function toggleIssue(id, kind, on) {
+    const o = state.orders.find((x) => x.id === id), key = `${id}/${kind}`; if (!o || issuing.has(key)) return;
+    const before = o.issued || {};
+    issuing.add(key);
+    o.issued = Object.assign({}, before, { [kind]: on ? new Date().toISOString() : "", [`${kind}By`]: "" });
+    render();
+    let fail = "";
+    try {
+      const saved = await API.setIssued(id, kind, on, state.key);
+      // 다른 칸을 저장하는 중이면 그 칸은 화면 값을 그대로 둬요
+      const now = state.orders.find((x) => x.id === id);
+      if (now) now.issued = Object.assign({}, now.issued, { [kind]: saved[kind], [`${kind}By`]: saved[`${kind}By`] });
+    } catch (err) {
+      fail = err.message;
+      const now = state.orders.find((x) => x.id === id);
+      if (now) now.issued = Object.assign({}, now.issued, { [kind]: before[kind] || "", [`${kind}By`]: before[`${kind}By`] || "" });
+    }
+    issuing.delete(key);
+    render();
+    if (/관리자 키|다시 로그인/.test(fail)) { logout(true); openGate(fail); }
+    else if (fail) toast(`체크를 저장하지 못했어요. ${fail}`);
+  }
+
   function render() {
     renderStats();
     const today = D.dateKey(new Date().toISOString());
-    const list = filtered();
+    const list = filtered(), checks = ADMIN && !!state.pick && state.pickFor !== "inv";
     const byDay = new Map();
     for (const o of list) {
       const k = D.dateKey(o.createdAt);
@@ -117,12 +151,12 @@
         <section class="day">
           <h3>${D.dateLabel(items[0].createdAt)}${D.dateKey(items[0].createdAt) === today ? ' <em>오늘</em>' : ""}
             <span>${items.length}건 · ${sumText(items)}</span></h3>
-          ${items.map((o) => `
+          ${items.map((o) => `${checks ? `<div class="pick-item${o.issued && o.issued.stmt && o.issued.tax ? " all-iss" : ""}">` : ""}
             <button type="button" class="row${state.pick ? (state.pick.has(o.id) ? " picked" : "") : state.sel === o.id ? " on" : ""}" data-id="${esc(o.id)}"${state.pick ? ` aria-pressed="${state.pick.has(o.id)}"` : ""}>
               ${state.pick ? `<span class="pick-box" aria-hidden="true"></span>` : `<span class="dot ${rowCls(o)}" aria-hidden="true"></span>`}
               <span class="who"><b>${esc(ADMIN ? o.customer.company : o.id)}</b><small>${D.timeLabel(o.createdAt)}${ADMIN ? ` · ${esc(o.id)}` : ""} · ${o.totals.kinds}종${o.hidden ? "" : ` ${num(o.totals.qty)}개`}</small></span>
               <span class="amt"><b>${D.totalText(o)}</b><small class="${rowCls(o)}">${rowText(o)}</small></span>
-            </button>`).join("")}
+            </button>${checks ? `${issueHtml(o)}</div>` : ""}`).join("")}
         </section>`).join("")
       : `<p class="list-empty">${state.pick && state.pickFor === "inv" ? "조건에 맞는 해외 발주가 없어요" : state.orders.length ? "조건에 맞는 발주가 없어요" : "아직 보낸 발주가 없어요"}</p>`;
     renderDetail();
@@ -347,6 +381,9 @@
     render();
   });
   on("#q", "input", (e) => { state.q = e.target.value; render(); });
+  on("#orderList", "change", (e) => {
+    const c = e.target.closest("input[data-iss]"); if (c) toggleIssue(c.dataset.id, c.dataset.iss, c.checked);
+  });
   on("#orderList", "click", (e) => {
     const b = e.target.closest(".row"); if (!b) return;
     if (state.pick) { // 거래명세서에 넣을 발주 고르기

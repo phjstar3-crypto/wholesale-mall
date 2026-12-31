@@ -288,6 +288,19 @@ button.ghost { height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14
 .row.picked { background: #e9f0f7; }
 .row.picked .pick-box { background: #1e4d76; border-color: #1e4d76; }
 .row.picked .pick-box::after { content: ""; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+/* 발행 체크: 둘 다 체크한 발주는 흐리게 */
+.pick-item { border-radius: 14px; }
+.pick-item + .pick-item { margin-top: 4px; }
+.pick-item .row { padding-bottom: 6px; }
+.iss { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 14px; padding: 0 12px 10px; }
+.iss label { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; font-size: 12px; color: var(--sub); cursor: pointer; white-space: nowrap; }
+.iss label.on { color: #1e4d76; font-weight: 600; }
+.iss input { width: 17px; height: 17px; margin: 0; accent-color: #1e4d76; cursor: pointer; }
+.iss input:disabled { opacity: .5; cursor: default; }
+.pick-item.all-iss { background: #ecebe9; }
+.pick-item.all-iss .who, .pick-item.all-iss .amt, .pick-item.all-iss .iss { opacity: .45; }
+.pick-item.all-iss .row:hover, .pick-item.all-iss .iss:hover { background: transparent; opacity: 1; }
+.pick-item.all-iss .row.picked { background: #dfe7ee; }
 .pick-sum {
   position: sticky; bottom: -20px; margin: 14px -20px -20px; padding: 14px 20px 18px; background: var(--surface);
   border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;

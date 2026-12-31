@@ -100,6 +100,7 @@
     async setLink(sku, url, name, key) { return (await call("setLink", { sku, url: url || "", name: name || "", key })).links; },
     /** { accounts, grades } */
     /** 거래명세서 메일 보내기 → { sentAt, to } */
+    async setIssued(id, kind, on, key) { return (await call("setIssued", { id, kind, on: !!on, key })).issued; },
     async sendStatement(mail, key) { return call("sendStatement", { mail, key }); },
     /** 해외 인보이스: { info(우리 주소 · 계좌 · 서명), used(보낸 번호) } */
     async invoiceInfo(key) { return call("invoiceInfo", { key }); },

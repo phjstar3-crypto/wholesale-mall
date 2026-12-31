@@ -686,7 +686,10 @@
       const res = await window.OrderAPI.sendStatement({
         to, cc, subject: $i("issSubj").value.trim(), body: $i("issBody").value, pdf, filename: fileBase(),
         fromName: "삼묘상점", company: iss.company, shipDate: ship, amount: model.tot.amount, orders: model.orders.map((o) => o.id),
+        mark: !ownOnly(to),   // 우리 주소로 보낸 시험 발송은 발행 체크를 하지 않아요
       }, window.AdminKey.get());
+      const marked = (res && res.issued) || {};
+      for (const o of state.orders) if (marked[o.id]) o.issued = marked[o.id];
       // 가입하지 않은 업체만 보낸 곳을 기억해요. 우리 주소(시험 발송)로 보낸 건 기억하지 않아요
       if (!acctOf(iss.company).email && !ownOnly(to)) {
         const mb = load(MAIL_BOOK, {}); mb[iss.company] = { to, tel: $i("issTel").value.trim() }; save(MAIL_BOOK, mb);
